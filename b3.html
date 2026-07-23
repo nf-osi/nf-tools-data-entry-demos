@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B3 · Batch Wizard + Shared Defaults — NF Data Entry</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<style>
+ .sharedbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:14px 18px;background:var(--blue-tint2);border-bottom:1px solid var(--blue-line)}
+ .sharedbar .lock{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--blue);margin-right:2px}
+ .batchgrid{display:grid;grid-template-columns:1fr 320px;min-height:440px}
+ .batchgrid .form{padding:24px 28px}
+ .batchgrid .queue{border-left:1px solid var(--line2);background:var(--panel2);padding:20px 18px;display:flex;flex-direction:column}
+ .counter{font-size:22px;font-weight:700;letter-spacing:-.01em}
+ .counter .saved{color:var(--green)}
+ .qitem{border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin-bottom:9px;background:#fff;position:relative}
+ .qitem .qname{font-weight:600;font-size:14px;padding-right:22px}
+ .qitem .rm{position:absolute;top:8px;right:8px;cursor:pointer;color:var(--mute);font-size:15px;line-height:1;width:20px;height:20px;border-radius:6px;display:flex;align-items:center;justify-content:center}
+ .qitem .rm:hover{background:var(--red-tint);color:var(--red)}
+ .qempty{color:var(--mute);font-size:13px;text-align:center;padding:26px 8px;border:1px dashed var(--line);border-radius:9px}
+ .qscroll{flex:1;overflow-y:auto;margin:12px -4px 0;padding:0 4px;max-height:300px}
+ @media(max-width:820px){.batchgrid{grid-template-columns:1fr}.batchgrid .queue{border-left:none;border-top:1px solid var(--line2)}}
+</style>
+</head>
+<body>
+<script src="data.js"></script>
+<script src="shared.js"></script>
+<div class="wrap" style="padding-top:26px;padding-bottom:30px">
+  <div class="between" style="margin-bottom:16px">
+    <div>
+      <div class="eyebrow amber">Track B · Multiple tools · Concept B3</div>
+      <h1 style="font-size:30px;margin:4px 0 0">Batch Wizard + Shared Defaults</h1>
+      <p class="slate" style="margin:6px 0 0;max-width:680px">One lab adding several similar tools at once. Set the shared context once — type, investigator, funder, lab, one shared detail — then rip through a queue typing only what differs per tool. Keyboard-first: <span class="kbd">⏎</span> saves and jumps to the next tool.</p>
+    </div>
+    <button class="btn" id="loadEx">Peek at a filled example</button>
+  </div>
+  <div class="frame">
+    <div class="frame-bar"><i class="r"></i><i class="y"></i><i class="g"></i>
+      <span class="frame-title" id="ftitle">Batch entry · shared context</span>
+      <span class="right"><span class="dotpulse"></span>Draft autosaved</span></div>
+    <div id="app"></div>
+  </div>
+</div>
+<script>
+const {h,field,select,linker}=NF;
+const vocab=NF.vocab;
+
+// per-type field specs: one SHARED detail (applied to every tool) + one DISTINGUISHING detail (per tool)
+const SHARED_FIELD={
+ 'Animal Model':{key:'backgroundStrain',label:'Background strain',ph:'e.g. C57BL/6'},
+ 'Cell Line':{key:'cellLineCategory',label:'Cell line category',type:'select',vocab:'cellLineCategory'},
+ 'Antibody':{key:'hostOrganism',label:'Host organism',type:'select',vocab:'hostOrganism'},
+ 'Genetic Reagent':{key:'vectorBackbone',label:'Vector backbone'},
+ 'Biobank':{key:'biobankName',label:'Biobank name'},
+ 'Patient-Derived Model':{key:'hostStrain',label:'Host strain'},
+ 'Organoid Protocol':{key:'matrixType',label:'Matrix type'},
+ 'Computational Tool':{key:'programmingLanguage',label:'Primary language'},
+ 'Clinical Assessment Tool':{key:'scoringMethod',label:'Scoring method'},
+};
+const DISTINGUISH_FIELD={
+ 'Animal Model':{key:'animalState',label:'Animal state',type:'select',vocab:'animalState'},
+ 'Cell Line':{key:'tissue',label:'Tissue'},
+ 'Antibody':{key:'targetAntigen',label:'Target antigen'},
+ 'Genetic Reagent':{key:'insertName',label:'Insert name'},
+ 'Biobank':{key:'contact',label:'Contact'},
+ 'Patient-Derived Model':{key:'passageNumber',label:'Passage number'},
+ 'Organoid Protocol':{key:'organoidType',label:'Organoid type'},
+ 'Computational Tool':{key:'softwareVersion',label:'Version'},
+ 'Clinical Assessment Tool':{key:'numberOfItems',label:'Number of items'},
+};
+
+let phase='setup'; // 'setup' | 'batch'
+let shared={resourceType:'',investigator:null,funder:'',institution:'',detail:''};
+let draft={name:'',gene:'',proteinVariation:'',distinguish:''};
+let tools=[]; // [{name,gene,proteinVariation,distinguish}]
+const app=document.getElementById('app');
+
+function sharedField(){ return SHARED_FIELD[shared.resourceType]||null; }
+function distField(){ return DISTINGUISH_FIELD[shared.resourceType]||null; }
+
+// build one normalized NF.blankState from shared context + a per-tool record
+function buildToolState(t){
+  const s=NF.blankState(shared.resourceType);
+  s.resource.resourceName=t.name||'';
+  const sf=sharedField(); if(sf&&shared.detail) s.details[sf.key]=shared.detail;
+  const df=distField();   if(df&&t.distinguish) s.details[df.key]=t.distinguish;
+  if(t.gene||t.proteinVariation) s.mutations.push({gene:t.gene||'',mutationType:[],alleleType:[],proteinVariation:t.proteinVariation||''});
+  if(shared.investigator||shared.funder){
+    let inv=null;
+    if(shared.investigator){ inv=Object.assign({},shared.investigator); if(inv._new&&!inv.institution&&shared.institution) inv.institution=shared.institution; }
+    s.development.push({investigator:inv,publication:null,funder:shared.funder||undefined});
+  }
+  return s;
+}
+function batchRows(){ return tools.reduce((a,t)=>a+NF.rowCount(buildToolState(t)),0); }
+
+/* ---------------- render ---------------- */
+function render(){ app.innerHTML=''; (phase==='setup'?renderSetup:renderBatch)(); }
+
+function renderSetup(){
+  document.getElementById('ftitle').textContent='Step 1 of 2 · shared context';
+  const el=h('div',{style:'padding:26px 30px;max-width:720px'});
+  el.appendChild(h('div',{class:'eyebrow amber'},'Step 1 · set once, applied to every tool'));
+  el.appendChild(h('div',{style:'font-size:20px;font-weight:700;margin:2px 0 4px'},'Shared context for this batch'));
+  el.appendChild(h('div',{class:'note',style:'margin-bottom:20px'},'These values are locked onto every tool you add in Step 2, so you only type what differs per tool.'));
+
+  const g=h('div',{class:'grid2'});
+  g.appendChild(field('Tool type', select(vocab.resourceType,shared.resourceType,v=>{shared.resourceType=v;shared.detail='';render();}),'decides the detail table'));
+  g.appendChild(field('Funder', select(NF.data.funders.map(f=>f.name),shared.funder,v=>shared.funder=v)));
+  g.appendChild(h('div',{class:'span2'},field('Investigator', invLinker(),'shared row — link the existing one')));
+  g.appendChild(field('Institution / lab', h('input',{class:'input',placeholder:'e.g. University of Alabama at Birmingham',value:shared.institution,oninput:e=>shared.institution=e.target.value})));
+  const sf=sharedField();
+  if(sf) g.appendChild(field(sf.label+' (shared)', scalarControl(sf,shared,'detail')));
+  else g.appendChild(field('Shared detail', h('input',{class:'input',placeholder:'pick a tool type first',disabled:'disabled'})));
+  el.appendChild(g);
+
+  el.appendChild(h('div',{style:'display:flex;gap:12px;margin-top:24px;align-items:center'},
+    h('button',{class:'btn primary',disabled:shared.resourceType?null:'disabled',onclick:startBatch},'Start batch →'),
+    h('span',{class:'note'},'You can edit shared context later without losing the queue.')));
+  app.appendChild(el);
+}
+
+function startBatch(){ draft={name:'',gene:'',proteinVariation:'',distinguish:''}; phase='batch'; render(); }
+
+function renderBatch(){
+  document.getElementById('ftitle').textContent='Step 2 of 2 · rapid entry · '+tools.length+' saved';
+
+  // locked shared-context bar
+  const sf=sharedField();
+  const bar=h('div',{class:'sharedbar'},
+    h('span',{class:'lock'},'🔒 Shared'),
+    pill('blue',shared.resourceType),
+    shared.investigator?pill('grey','👤 '+shared.investigator.name+(shared.investigator._new?' (new)':'')):null,
+    shared.funder?pill('grey','💰 '+shared.funder):null,
+    shared.institution?pill('grey','🏛 '+shared.institution):null,
+    (sf&&shared.detail)?pill('amber',sf.label+': '+shared.detail):null,
+    h('span',{style:'flex:1'}),
+    h('a',{class:'btn sm ghost',onclick:()=>{phase='setup';render();}},'✎ Edit shared'));
+  app.appendChild(bar);
+
+  const grid=h('div',{class:'batchgrid'});
+
+  // ---- left: compact per-tool form ----
+  const form=h('div',{class:'form'});
+  form.appendChild(h('div',{class:'between',style:'margin-bottom:16px'},
+    h('div',{class:'counter'},'Tool ',(tools.length+1),' · ',h('span',{class:'saved'},tools.length),' saved'),
+    h('span',{class:'note'},'Only what differs per tool')));
+
+  const nameInput=h('input',{class:'input',placeholder:'Resource name (unique per tool)',value:draft.name,
+    oninput:e=>draft.name=e.target.value, onkeydown:onEnterSave});
+  form.appendChild(field('Name', nameInput, 'press ⏎ to save & next'));
+
+  const g=h('div',{class:'grid2'});
+  g.appendChild(field('Affected gene', h('input',{class:'input',placeholder:'e.g. Nf1',value:draft.gene,oninput:e=>draft.gene=e.target.value,onkeydown:onEnterSave})));
+  g.appendChild(field('Protein variation', h('input',{class:'input',placeholder:'p.…',value:draft.proteinVariation,oninput:e=>draft.proteinVariation=e.target.value,onkeydown:onEnterSave})));
+  form.appendChild(g);
+  const df=distField();
+  if(df) form.appendChild(field(df.label, scalarControl(df,draft,'distinguish',onEnterSave)));
+
+  form.appendChild(h('div',{class:'note',style:'margin:2px 0 16px'},'This tool → ',h('b',{},NF.rowCount(buildToolState(draft))),' rows, merged with the shared context above.'));
+
+  form.appendChild(h('div',{style:'display:flex;gap:12px;align-items:center'},
+    h('button',{class:'btn primary',onclick:saveNext},'Save & next  ',h('span',{class:'kbd',style:'border-color:rgba(255,255,255,.5);background:transparent;color:#fff'},'⏎')),
+    tools.length?h('button',{class:'btn ghost',onclick:()=>{draft={name:'',gene:'',proteinVariation:'',distinguish:''};render();}},'Clear form'):null));
+
+  grid.appendChild(form);
+
+  // ---- right: live queue ----
+  const q=h('div',{class:'queue'});
+  q.appendChild(h('div',{class:'between'},
+    h('div',{class:'eyebrow'},'Batch queue'),
+    h('span',{class:'pill grey'},tools.length+' tool'+(tools.length===1?'':'s'))));
+  const scroll=h('div',{class:'qscroll'});
+  if(!tools.length) scroll.appendChild(h('div',{class:'qempty'},'No tools yet — fill the form and press ⏎.'));
+  tools.forEach((t,i)=>{
+    scroll.appendChild(h('div',{class:'qitem'},
+      h('span',{class:'rm',title:'Remove',onclick:()=>{tools.splice(i,1);render();}},'×'),
+      h('div',{class:'qname'}, t.name||h('span',{class:'muted'},'(unnamed)')),
+      h('div',{style:'margin-top:6px;display:flex;gap:5px;flex-wrap:wrap'},
+        h('span',{class:'pill green',style:'padding:1px 7px'},'✓ inherits shared'),
+        t.gene?h('span',{class:'pill grey',style:'padding:1px 7px'},t.gene+(t.proteinVariation?(' '+t.proteinVariation):'')):null)));
+  });
+  q.appendChild(scroll);
+  q.appendChild(h('hr',{class:'hr',style:'margin:14px 0 12px'}));
+  q.appendChild(h('button',{class:'btn block',style:'margin-bottom:10px',disabled:tools.length?null:'disabled',onclick:seeBatchRows},'See rows for the batch'));
+  q.appendChild(h('button',{class:'btn green block',disabled:tools.length?null:'disabled',onclick:commit},'Commit '+tools.length+' tool'+(tools.length===1?'':'s')));
+  grid.appendChild(q);
+
+  app.appendChild(grid);
+  setTimeout(()=>nameInput.focus(),0);
+}
+
+/* ---------------- helpers ---------------- */
+function pill(cls,txt){ return h('span',{class:'pill '+cls},txt); }
+function scalarControl(spec,obj,key,onkey){
+  if(spec.type==='select'){ const opts=spec.opts||vocab[spec.vocab]||[]; return select(opts,obj[key]||'',v=>obj[key]=v); }
+  return h('input',{class:'input',placeholder:spec.ph||'',value:obj[key]||'',oninput:e=>obj[key]=e.target.value,onkeydown:onkey});
+}
+function onEnterSave(e){ if(e.key==='Enter'){ e.preventDefault(); saveNext(); } }
+function saveNext(){
+  if(!draft.name.trim()){ NF.toast('Give the tool a name first','⚠'); return; }
+  tools.push(Object.assign({},draft));
+  const s=buildToolState(draft);
+  NF.toast('Saved "'+draft.name.trim()+'" · '+NF.rowCount(s)+' rows · '+tools.length+' in batch','✓');
+  draft={name:'',gene:'',proteinVariation:'',distinguish:''};
+  render();
+}
+function invLinker(){
+  const box=h('div',{});
+  const l=linker({pool:NF.data.investigators,placeholder:'Search investigator…',describe:p=>p.institution||'',
+    onPick:it=>{ shared.investigator=it._new?{name:it.name,_new:true}:{name:it.name,institution:it.institution,orcid:it.orcid};
+      if(!shared.institution&&shared.investigator.institution) shared.institution=shared.investigator.institution;
+      paint(); NF.toast(it._new?('Will create "'+it.name+'"'):('Linked '+it.name),'🔗'); }});
+  function paint(){ box.innerHTML='';
+    if(shared.investigator) box.appendChild(h('div',{class:'linked'},'🔗 ',h('strong',{},shared.investigator.name),
+      shared.investigator.institution?(' · '+shared.investigator.institution):'',
+      h('span',{class:'ok'},shared.investigator._new?'new ✎':'matched ✓'),
+      h('span',{class:'btn sm ghost',style:'margin-left:6px',onclick:()=>{shared.investigator=null;paint();}},'change')));
+    else box.appendChild(l.el); }
+  paint(); return box;
+}
+function seeBatchRows(){
+  const first=buildToolState(tools[0]);
+  const body=h('div',{});
+  body.appendChild(h('div',{style:'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px'},
+    pill('blue',tools.length+' tools'),
+    pill('green',batchRows()+' rows total'),
+    pill('grey',shared.resourceType),
+    shared.investigator?pill('amber','1 shared investigator'):null,
+    shared.funder?pill('amber','1 shared funder'):null));
+  body.appendChild(h('div',{class:'note',style:'margin-bottom:16px'},
+    'Every tool reuses the same shared Investigator / Funder rows (linked, not duplicated). Preview below shows the first tool, "'+(tools[0].name||'unnamed')+'".'));
+  body.appendChild(h('div',{class:'t',style:"font-family:'DM Mono',monospace;font-weight:600;color:var(--blue);margin-bottom:6px"},'Rows for tool 1 of '+tools.length));
+  body.appendChild(NF.rowsPreview(first));
+  NF.modal('Rows this batch will write to Synapse',body,{sub:tools.length+' tools · '+batchRows()+' rows'});
+}
+function commit(){
+  NF.toast('Committed '+tools.length+' tool'+(tools.length===1?'':'s')+' · '+batchRows()+' rows (demo — nothing written)','✓');
+}
+
+/* ---------------- worked example ---------------- */
+document.getElementById('loadEx').onclick=()=>{
+  shared={
+    resourceType:'Animal Model',
+    investigator:{name:'Robert A. Kesterson',institution:'University of Alabama at Birmingham',orcid:'0000-0003-1331-0780'},
+    funder:"Children's Tumor Foundation",
+    institution:'University of Alabama at Birmingham',
+    detail:'C57BL/6'
+  };
+  tools=[
+    {name:'NF1flox4/Arg681*;Dhh-Cre',gene:'Nf1',proteinVariation:'p.Arg681*',distinguish:'Not Available'},
+    {name:'NF1flox4/flox4;Dhh-Cre',gene:'Nf1',proteinVariation:'p.Thr586fs',distinguish:'live'},
+  ];
+  draft={name:'',gene:'',proteinVariation:'',distinguish:''};
+  phase='batch'; render();
+  NF.toast('Loaded shared context + 2 sample tools · '+batchRows()+' rows queued','🧬');
+};
+
+render();
+NF.taskBrief();
+NF.top('B3'); NF.feedback('B3');
+</script>
+</body></html>

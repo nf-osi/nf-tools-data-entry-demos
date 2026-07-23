@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NF Data-Entry Concepts — Dogfood Demos</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<style>
+ .hero{padding:60px 0 34px;border-bottom:1px solid var(--line)}
+ .cards{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:22px}
+ @media(max-width:760px){.cards{grid-template-columns:1fr}}
+ .cc{display:flex;flex-direction:column;gap:10px;text-decoration:none;color:inherit;background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px;transition:.14s;box-shadow:var(--shadow-sm)}
+ .cc:hover{text-decoration:none;border-color:var(--blue);box-shadow:var(--shadow);transform:translateY(-2px)}
+ .cc .code{width:44px;height:44px;border-radius:11px;background:var(--blue-tint);color:var(--blue);font-size:18px;font-weight:700;display:flex;align-items:center;justify-content:center}
+ .cc h3{font-size:19px}
+ .cc p{margin:0;font-size:14px;color:var(--slate);line-height:1.5}
+ .cc .foot{margin-top:auto;display:flex;align-items:center;gap:8px;padding-top:6px}
+ .track-h{display:flex;align-items:baseline;gap:14px;margin:38px 0 4px}
+ .track-h h2{font-size:24px}
+ .userdot{width:11px;height:11px;border-radius:3px;display:inline-block}
+ .worked{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px;box-shadow:var(--shadow-sm)}
+ .grow{display:flex;align-items:center;gap:10px;margin-bottom:7px}
+ .grow .n{width:30px;text-align:right;font-family:'DM Mono',monospace;font-size:13px;font-weight:500}
+ .grow .b{flex:1;height:26px;border-radius:6px;display:flex;align-items:center;padding:0 12px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="nf-top"><div class="wrap">
+  <span class="nf-logo"><span class="dot"></span>NF Tools</span>
+  <span class="nf-crumb">· Data-entry design · dogfood set</span>
+  <span class="spacer"></span>
+  <span class="nf-code">10 concepts · live sample data</span>
+</div></div>
+
+<div class="wrap">
+  <div class="hero">
+    <div class="eyebrow amber" style="margin-bottom:14px">Internal dogfood · pick your favourite</div>
+    <h1 style="font-size:46px;line-height:1.05;max-width:860px">Ten ways to enter one research tool</h1>
+    <p class="slate" style="font-size:19px;line-height:1.55;max-width:740px;margin:16px 0 0">
+      Every concept below is a <strong style="color:var(--ink)">working demo</strong>, seeded with real records from the NF Research Tools Database.
+      Try each one, actually enter or edit a tool, and rate how it felt. Five are for entering <strong style="color:var(--ink)">one tool</strong>, five for <strong style="color:var(--ink)">many at once</strong>.
+    </p>
+    <div style="display:flex;flex-wrap:wrap;gap:26px;padding-top:22px">
+      <div><div style="font-size:28px;font-weight:700;color:var(--blue)">10</div><div class="note">demos to try</div></div>
+      <div style="border-left:1px solid var(--line);padding-left:26px"><div style="font-size:28px;font-weight:700;color:var(--blue)">~1,200</div><div class="note">real tools in catalog</div></div>
+      <div style="border-left:1px solid var(--line);padding-left:26px"><div style="font-size:28px;font-weight:700;color:var(--blue)">8–12</div><div class="note">tables per tool</div></div>
+      <div style="border-left:1px solid var(--line);padding-left:26px"><div style="font-size:28px;font-weight:700;color:var(--blue)">~21</div><div class="note">rows for one mouse</div></div>
+    </div>
+  </div>
+
+  <!-- problem + worked example -->
+  <section style="display:grid;grid-template-columns:1fr 1fr;gap:36px;align-items:start;padding:40px 0">
+    <div>
+      <div class="eyebrow amber" style="margin-bottom:12px">Why this is hard</div>
+      <h2 style="font-size:26px;line-height:1.15">One tool is not one row. It's a graph.</h2>
+      <p class="slate" style="font-size:15.5px;line-height:1.6;margin:14px 0">A biologist wants to "add my mouse." The database stores that mouse as normalized rows spread across many tables joined by opaque UUIDs. Every demo here exists to <strong style="color:var(--ink)">hide or tame</strong> that while still producing correct, fully-linked records. The three recurring challenges:</p>
+      <ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px">
+        <li class="flex" style="align-items:flex-start;font-size:14.5px;color:var(--slate2)"><span class="pill blue">1:1</span><span><strong>Conditional details</strong> — fields shown depend on the tool's type (an antibody ≠ a cell line).</span></li>
+        <li class="flex" style="align-items:flex-start;font-size:14.5px;color:var(--slate2)"><span class="pill amber">1:N</span><span><strong>Child collections</strong> — mutations, observations, vendor listings, applications all repeat.</span></li>
+        <li class="flex" style="align-items:flex-start;font-size:14.5px;color:var(--slate2)"><span class="pill green">N:1</span><span><strong>Shared entities</strong> — donor, investigator, funder, publication, vendor are reused; match, don't duplicate.</span></li>
+      </ul>
+    </div>
+    <div class="worked">
+      <div class="between"><div style="font-size:13px;font-weight:600;color:var(--slate)">Worked example · used across demos</div><span class="pill amber">~21 rows · 8 tables</span></div>
+      <div class="mono" style="font-size:16px;font-weight:500;margin:10px 0 16px">NF1<sup>flox4</sup>/Arg681*;Dhh-Cre</div>
+      <div class="grow"><span class="n" style="color:var(--blue)">1</span><span class="b" style="background:var(--blue-tint);color:var(--blue);font-weight:600">Resource</span></div>
+      <div class="grow"><span class="n" style="color:var(--blue)">1</span><span class="b" style="background:var(--blue-tint2);color:var(--slate2)">AnimalModelDetails</span></div>
+      <div class="grow"><span class="n" style="color:var(--green)">1</span><span class="b" style="background:var(--green-tint);color:var(--green-dark)">Donor <span class="note" style="margin-left:6px">reused</span></span></div>
+      <div class="grow"><span class="n" style="color:var(--amber)">2</span><span class="b" style="background:var(--amber-tint);color:var(--amber-ink)">Mutation → MutationDetails</span></div>
+      <div class="grow"><span class="n" style="color:var(--green)">1</span><span class="b" style="background:var(--green-tint);color:var(--green-dark)">Development → Investigator + Pub <span class="note" style="margin-left:6px">reused</span></span></div>
+      <div class="grow"><span class="n" style="color:var(--slate)">1</span><span class="b" style="background:var(--line2);color:var(--slate2)">Usage</span></div>
+      <div class="grow"><span class="n" style="color:var(--amber)">13</span><span class="b" style="background:var(--amber-tint);color:var(--amber-ink)">Observation <span class="note" style="margin-left:6px">the long tail</span></span></div>
+    </div>
+  </section>
+
+  <!-- how to test -->
+  <section class="card" style="background:var(--dark);color:#fff;border:none;display:flex;flex-wrap:wrap;gap:24px;align-items:center">
+    <div style="flex:1;min-width:260px"><h3 style="color:#fff;font-size:17px">How to dogfood this — enter it yourself</h3>
+      <p style="margin:6px 0 0;color:#9FB3C4;font-size:14px">The point is to feel how easy or painful <strong style="color:#fff">hand-entering</strong> a tool is in each method — so please type it in yourself, don't lean on any shortcut. Every demo has a <strong style="color:var(--accent)">"Tool to enter"</strong> tab on the right edge: it opens a source sheet for a real tool (a mouse model, a cell line, or an antibody) for you to transcribe. Pick one tool and enter it in <em>every</em> method so your ratings are comparable. Use <strong style="color:#fff">"see the rows this writes"</strong> to check yourself against the target, then rate the method at the bottom. Ratings save in your browser. <span style="color:#6b7d8e">(A muted "peek at a filled example" is there only if you get stuck — using it defeats the test.)</span></p>
+      <button class="btn primary" style="margin-top:14px" onclick="NF.submitRankings()">Submit my rankings to GitHub ↗</button>
+    </div>
+    <div style="display:flex;gap:22px">
+      <div><div style="font-size:12px;color:#7FB8DC;margin-bottom:6px">reading key</div>
+        <div class="flex" style="color:#C7D2DC;font-size:13px"><span class="userdot" style="background:var(--sky)"></span>external-submitter friendly</div>
+        <div class="flex" style="color:#C7D2DC;font-size:13px;margin-top:5px"><span class="userdot" style="background:var(--amber)"></span>curator power tool</div>
+      </div>
+    </div>
+  </section>
+
+  <div id="tracks"></div>
+
+  <footer style="padding:40px 0;color:var(--mute);font-size:13px;border-top:1px solid var(--line);margin-top:40px">
+    NF Research Tools Database · design dogfood · sample data pulled live from Synapse syn26338068. Demos are front-end only — nothing writes back to Synapse.
+  </footer>
+</div>
+
+<script src="data.js"></script>
+<script src="shared.js"></script>
+<script>
+const {h}=NF;
+// concept -> {track, lean 0..1 external..curator, blurb, user}
+const META={
+ A1:{track:'A',lean:.12,user:'External submitter · first-timer',blurb:'One decision per screen. Type-first branching, deferred child collections, and a record-graph that fills in live. The training-wheels path — lowest anxiety, most clicks.'},
+ A2:{track:'A',lean:.44,user:'Confident submitter · returning',blurb:'Everything on one page. Conditional sections appear as you set the type, inline "add another" repeaters handle the 1:N children, typeahead linkers match shared rows in place. See the whole record at once.'},
+ A3:{track:'A',lean:.28,user:'Time-poor researcher',blurb:'Paste a paper DOI, RRID, catalog URL or free text. AI drafts the entire record graph; you review and approve each row, with the source it pulled each field from shown inline. Least typing, most trust.'},
+ A4:{track:'A',lean:.9,user:'Curator · data engineer',blurb:'The relational graph made literal. Drag donors, mutations and publications onto a canvas and wire them to the Resource. The model exposed on purpose — for people who think in tables.'},
+ A5:{track:'A',lean:.6,user:'Anyone updating a live record',blurb:'The tool as a stack of expandable cards — Identity, Biology, Provenance, Vendors, Observations — each editable in place with its own completeness meter. Built for correcting existing tools, not birthing new ones.'},
+ B1:{track:'B',lean:.7,user:'Lab manager · curator',blurb:'A joined spreadsheet — one row per tool, expandable sub-grids for the 1:N children, paste straight from Excel. On save it de-normalizes back into the real tables. Feels like the tool researchers already use.'},
+ B2:{track:'B',lean:.5,user:'Lab submitting a panel',blurb:'Upload a CSV or Excel file, map its columns to database fields, resolve and merge shared entities, then review a diff before anything commits. Bring-your-own-spreadsheet, done safely.'},
+ B3:{track:'B',lean:.4,user:'Single lab · one investigator',blurb:'Set shared context once — funder, investigator, lab, strain — then rip through a queue of tools with those fields pre-filled. Type only what differs, keyboard-first.'},
+ B4:{track:'B',lean:.85,user:'Curator reviewing a backlog',blurb:'A filterable list of tools on the left, the full editable record on the right. Arrow-key down the list, fix, move on. The curator\'s inbox for a whole collection.'},
+ B5:{track:'B',lean:.78,user:'Curator · backlog blitz',blurb:'Point it at a set of papers, a lab website or a vendor catalog. AI proposes many draft tools; the curator works an approval queue — accept, edit, merge-with-existing, or reject. Curation at catalog scale.'},
+};
+function leanBar(x){
+  return h('div',{style:'flex:1;max-width:150px'},
+    h('div',{style:'height:6px;border-radius:3px;background:linear-gradient(90deg,var(--sky),var(--amber));position:relative'},
+      h('div',{style:'position:absolute;left:'+(x*100)+'%;top:-3px;width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid var(--dark);transform:translateX(-6px)'})));
+}
+function card(code){
+  const m=META[code], name=NF.CONCEPTS[code][0];
+  return h('a',{class:'cc',href:code.toLowerCase()+'.html'},
+    h('div',{class:'flex',style:'gap:14px'}, h('div',{class:'code'},code), h('h3',{},name)),
+    h('p',{}, m.blurb),
+    h('div',{class:'foot'},
+      h('span',{class:'note'}, m.user),
+      h('span',{class:'spacer',style:'flex:1'}),
+      leanBar(m.lean)));
+}
+const tracks=document.getElementById('tracks');
+[['A','Track A · single-tool entry & editing','One person, one tool, done correctly with minimal cognitive load.'],
+ ['B','Track B · multi-tool & bulk','Entering or editing many tools at once — a lab submitting a panel, a curator clearing a backlog.']].forEach(([tr,title,sub])=>{
+  tracks.appendChild(h('div',{class:'track-h'}, h('h2',{},title)));
+  tracks.appendChild(h('p',{class:'slate',style:'margin:0 0 6px;font-size:15px'},sub));
+  const cards=h('div',{class:'cards'});
+  Object.keys(META).filter(c=>META[c].track===tr).forEach(c=>cards.appendChild(card(c)));
+  tracks.appendChild(cards);
+});
+</script>
+</body></html>

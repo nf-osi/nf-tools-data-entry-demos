@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B1 · Denormalized Grid — NF Data Entry</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<style>
+  /* page-specific: grid scroll + expansion niceties (design tokens reused from styles.css) */
+  .gridscroll{overflow-x:auto}
+  .tbl.grid{min-width:1040px}
+  .tbl.grid td.count{cursor:pointer;user-select:none;text-align:center;transition:.1s}
+  .tbl.grid td.count:hover{background:var(--blue-tint2)}
+  .chev{display:inline-block;color:var(--mute);transition:transform .12s;transform:rotate(0deg)}
+  .chev.open{transform:rotate(90deg);color:var(--blue)}
+  .tbl.grid tr.rowfocus td:first-child{box-shadow:inset 3px 0 0 var(--blue)}
+  .tbl.grid tr.flash td{animation:flash 1.6s ease-out}
+  @keyframes flash{0%{background:var(--amber-tint)}100%{background:#fff}}
+  .subwrap{padding:12px 14px 14px 34px}
+  .subwrap .subhead{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--slate);margin-bottom:8px;display:flex;align-items:center;gap:8px}
+  table.mini{border-collapse:collapse;width:100%;background:#fff;font-size:13px}
+  table.mini th{background:#fff;text-align:left;font-weight:600;color:var(--slate);padding:6px 9px;border:1px solid var(--line);font-size:12px}
+  table.mini td{padding:0;border:1px solid var(--line);background:#fff}
+  table.mini td input,table.mini td select{border:none;width:100%;padding:7px 9px;font-size:13px;background:transparent;font-family:inherit}
+  table.mini td input:focus,table.mini td select:focus{outline:2px solid var(--blue);outline-offset:-2px;background:var(--blue-tint2)}
+  .minirm{cursor:pointer;color:var(--mute);text-align:center}
+  .minirm:hover{color:var(--red);background:var(--red-tint)}
+  .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+</style>
+</head>
+<body>
+<script src="data.js"></script>
+<script src="shared.js"></script>
+<div class="wrap" style="padding-top:26px;padding-bottom:40px">
+  <div class="between" style="margin-bottom:16px">
+    <div>
+      <div class="eyebrow amber">Track B · Multi-tool · Concept B1</div>
+      <h1 style="font-size:30px;margin:4px 0 0">Denormalized Grid</h1>
+      <p class="slate" style="margin:6px 0 0;max-width:680px">The spreadsheet researchers already live in — one row per tool, type-aware cells, paste from Excel. The 1:N children (mutations, observations, vendors) hide inside expandable sub-grids, and one click de-normalizes a flat row back into the real relational tables.</p>
+    </div>
+    <button class="btn" id="loadEx">Load worked example</button>
+  </div>
+  <div id="app"></div>
+</div>
+<script>
+const {h}=NF;
+
+/* which detail keys the two generic detail columns map to, per resource type */
+const DETAIL_KEYS = {
+  'Animal Model':['backgroundStrain','animalModelOfManifestation'],
+  'Cell Line':['cellLineCategory','cellLineManifestation'],
+  'Antibody':['targetAntigen','hostOrganism'],
+  'Genetic Reagent':['insertName','vectorType'],
+  'Biobank':['biobankName','specimenType'],
+  'Patient-Derived Model':['modelSystemType','tumorType'],
+  'Organoid Protocol':['organoidType','derivationSource'],
+  'Computational Tool':['softwareName','softwareType'],
+  'Clinical Assessment Tool':['assessmentName','assessmentType'],
+};
+
+/* ---- seed the grid from the three real worked records ---- */
+function seedFromExample(ex, d1key, d2key){
+  const d1 = ex.details[d1key];
+  const d2 = ex.details[d2key];
+  const join = v => Array.isArray(v)? v.join(', ') : (v||'');
+  const dev = (ex.development&&ex.development[0])||{};
+  return {
+    name: ex.resourceName||'',
+    type: ex.resourceType||'',
+    rrid: ex.rrid||'',
+    detail1: join(d1),
+    detail2: join(d2),
+    investigator: dev.investigator? dev.investigator.name : '',
+    funder: dev.funder||'',
+    donor: ex.donor && Object.keys(ex.donor).length? Object.assign({},ex.donor) : null,
+    mutations: (ex.mutations||[]).map(m=>Object.assign({},m)),
+    observations: (ex.observations||[]).map(o=>Object.assign({},o)),
+    vendors: (ex.vendorItems||[]).map(v=>Object.assign({},v)),
+    applications: (ex.applications||[]).slice(),
+  };
+}
+function blankTool(){ return {name:'',type:'',rrid:'',detail1:'',detail2:'',investigator:'',funder:'',donor:null,mutations:[],observations:[],vendors:[],applications:[]}; }
+
+let tools = [
+  seedFromExample(NF.data.examples.animalModel,'backgroundStrain','animalModelOfManifestation'),
+  seedFromExample(NF.data.examples.cellLine,'cellLineCategory','cellLineManifestation'),
+  seedFromExample(NF.data.examples.antibody,'targetAntigen','hostOrganism'),
+  blankTool(), blankTool(), blankTool(),
+];
+
+const expanded = {};   // toolIndex -> 'mutations'|'observations'|'vendors'
+let focusIdx = 0;
+const rowEls = [];
+
+/* ---- de-normalize one flat tool row into a normalized state (NF.blankState shape) ---- */
+function toState(tool){
+  const s = NF.blankState(tool.type||'');
+  s.resource.resourceName = tool.name||'';
+  s.resource.resourceType = tool.type||'';
+  s.resource.rrid = tool.rrid||'';
+  s.details = buildDetails(tool);
+  s.donor = tool.donor||null;
+  s.mutations = (tool.mutations||[]).map(m=>({
+    gene:m.gene||'',
+    mutationType:Array.isArray(m.mutationType)?m.mutationType:(m.mutationType?[m.mutationType]:[]),
+    alleleType:Array.isArray(m.alleleType)?m.alleleType:(m.alleleType?[m.alleleType]:[]),
+    proteinVariation:m.proteinVariation||''}));
+  s.observations = (tool.observations||[]).map(o=>({
+    text:o.text||'',
+    type:Array.isArray(o.type)?o.type:(o.type?[o.type]:[]),
+    phase:o.phase||'', reliability:o.reliability||'', ease:o.ease||'', submitter:o.submitter||''}));
+  s.vendorItems = (tool.vendors||[]).map(v=>({vendor:v.vendor||'',catalogNumber:v.catalogNumber||'',url:v.url||''}));
+  if(tool.investigator || tool.funder){
+    s.development = [{investigator: tool.investigator?{name:tool.investigator}:null, publication:null, funder:tool.funder||''}];
+  }
+  s.applications = (tool.applications||[]).slice();
+  return s;
+}
+function buildDetails(tool){
+  const spec = NF.schema[tool.type]||[];
+  const keys = DETAIL_KEYS[tool.type]||[];
+  const d = {};
+  [tool.detail1, tool.detail2].forEach((val,i)=>{
+    const key = keys[i]; if(!key || !val) return;
+    const f = spec.find(x=>x.key===key);
+    d[key] = (f && f.type==='chips') ? String(val).split(',').map(s=>s.trim()).filter(Boolean) : val;
+  });
+  return d;
+}
+function nonEmpty(t){ return (t.name||'').trim() || (t.type||'').trim(); }
+
+/* ---- shared datalist of known investigators (reuse, don't duplicate) ---- */
+const invList = h('datalist',{id:'b1-inv'}, NF.data.investigators.map(p=>h('option',{value:p.name})));
+const funderNames = NF.data.funders.map(f=>f.name);
+const vendorNames = NF.data.vendors.map(v=>v.name);
+
+/* ---- cell helpers ---- */
+function cellInput(obj,key,ph){ return h('input',{value:obj[key]||'',placeholder:ph||'',oninput:e=>obj[key]=e.target.value}); }
+function cellSelect(options,value,onchange,blank){
+  return h('select',{onchange:e=>onchange(e.target.value)},
+    h('option',{value:''}, blank||'—'),
+    options.map(o=>h('option',{value:o,selected:o===value?'selected':null},o)));
+}
+function arrInput(obj,key,ph){
+  return h('input',{value:(Array.isArray(obj[key])?obj[key].join(', '):(obj[key]||'')),placeholder:ph||'',
+    oninput:e=>obj[key]=e.target.value.split(',').map(s=>s.trim()).filter(Boolean)});
+}
+
+/* ---- build the app ---- */
+const app = document.getElementById('app');
+let tbody, denormBtn;
+
+function build(){
+  app.innerHTML='';
+  const frame = h('div',{class:'frame'},
+    h('div',{class:'frame-bar'}, h('i',{class:'r'}),h('i',{class:'y'}),h('i',{class:'g'}),
+      h('span',{class:'frame-title'}, 'tools.grid — denormalized editor'),
+      h('span',{class:'right'}, h('span',{class:'dotpulse'}),'Draft autosaved')),
+    h('div',{class:'toolbar'},
+      h('button',{class:'btn sm',onclick:addRow},'+ Add row'),
+      h('button',{class:'btn sm',onclick:pasteExcel},'⇩ Paste from Excel'),
+      h('span',{class:'spacer',style:'flex:1'}),
+      (denormBtn = h('button',{class:'btn sm primary',onclick:denormalize},'De-normalize & save (row 1)')),
+      h('button',{class:'btn sm green',onclick:saveAll},'✓ Save all')),
+    h('div',{class:'gridscroll'},
+      h('table',{class:'tbl grid'},
+        h('thead',{}, h('tr',{},
+          ['Name','Type','Background / Category / Antigen','Manifestation / Host','Investigator','Funder','# Mut','# Obs','# Vend',''].map(
+            (t,i)=>h('th',{style:(i>=6&&i<=8)?'text-align:center':null}, t)))),
+        (tbody = h('tbody',{})))),
+    h('div',{class:'note',style:'padding:12px 16px;border-top:1px solid var(--line)'},
+      'Click a ',h('b',{},'# Mut / # Obs / # Vend'),' cell to expand that tool’s child rows as an editable sub-grid — that’s the 1:N handling. ',
+      h('b',{},'De-normalize & save'),' explodes the focused row into rows across Resource, Details, Donor, Mutation, Development, Observation and Vendor tables.'));
+  app.appendChild(invList);
+  app.appendChild(frame);
+  renderRows();
+}
+
+function renderRows(){
+  tbody.innerHTML='';
+  rowEls.length=0;
+  tools.forEach((tool,i)=>{
+    const tr = h('tr',{onfocusin:()=>setFocus(i)});
+    rowEls[i]=tr;
+    tr.appendChild(h('td',{}, cellInput(tool,'name','New tool…')));
+    tr.appendChild(h('td',{}, cellSelect(NF.vocab.resourceType, tool.type, v=>{ tool.type=v; }, 'Type…')));
+    tr.appendChild(h('td',{}, cellInput(tool,'detail1')));
+    tr.appendChild(h('td',{}, cellInput(tool,'detail2')));
+    tr.appendChild(h('td',{}, h('input',{value:tool.investigator||'',list:'b1-inv',placeholder:'Search / link…',oninput:e=>tool.investigator=e.target.value})));
+    tr.appendChild(h('td',{}, cellSelect(funderNames, tool.funder, v=>tool.funder=v)));
+    tr.appendChild(countCell(tool,i,'mutations',tool.mutations));
+    tr.appendChild(countCell(tool,i,'observations',tool.observations));
+    tr.appendChild(countCell(tool,i,'vendors',tool.vendors));
+    tr.appendChild(h('td',{class:'minirm',style:'text-align:center',title:'Remove row',
+      onclick:()=>{ tools.splice(i,1); delete expanded[i]; renderRows(); }}, '×'));
+    tbody.appendChild(tr);
+    if(expanded[i]) tbody.appendChild(subRow(tool,i,expanded[i]));
+  });
+  // restore focus highlight
+  rowEls.forEach((el,i)=>el.classList.toggle('rowfocus', i===focusIdx));
+  updateDenormLabel();
+}
+
+function countCell(tool,i,kind,arr){
+  const open = expanded[i]===kind;
+  return h('td',{class:'count',onclick:()=>toggle(i,kind)},
+    h('span',{style:'display:inline-flex;align-items:center;gap:6px;justify-content:center'},
+      h('span',{class:'chev'+(open?' open':'')},'▸'),
+      h('span',{class:'pill '+(arr.length?'blue':'grey')}, String(arr.length))));
+}
+function toggle(i,kind){ expanded[i] = (expanded[i]===kind)? null : kind; setFocus(i); renderRows(); }
+
+function subRow(tool,i,kind){
+  return h('tr',{class:'sub'}, h('td',{colspan:10}, childGrid(tool,i,kind)));
+}
+function childGrid(tool,i,kind){
+  const wrap = h('div',{class:'subwrap'});
+  if(kind==='mutations'){
+    wrap.appendChild(h('div',{class:'subhead'}, h('span',{class:'tag1n'},'1:N'),' Mutations → MutationDetails · ',tool.name||'this tool'));
+    const tbl = miniTable(['Affected gene','Mutation type','Allele type','Protein variation',''], tool.mutations, (m)=>[
+      cellInput(m,'gene','Nf1'),
+      arrInput(m,'mutationType','comma-separated'),
+      arrInput(m,'alleleType','comma-separated'),
+      cellInput(m,'proteinVariation','p.…'),
+    ], i);
+    wrap.appendChild(tbl);
+    wrap.appendChild(addLink('mutation', ()=>{ tool.mutations.push({gene:'',mutationType:[],alleleType:[],proteinVariation:''}); renderRows(); }));
+  } else if(kind==='observations'){
+    wrap.appendChild(h('div',{class:'subhead'}, h('span',{class:'tag1n'},'1:N'),' Observations · ',tool.name||'this tool'));
+    const tbl = miniTable(['Observation','Type','Phase','Submitter',''], tool.observations, (o)=>[
+      cellInput(o,'text','Phenotype note…'),
+      arrInput(o,'type','comma-separated'),
+      cellSelect(NF.vocab.observationPhase, o.phase, v=>o.phase=v),
+      cellInput(o,'submitter'),
+    ], i);
+    wrap.appendChild(tbl);
+    wrap.appendChild(addLink('observation', ()=>{ tool.observations.push({text:'',type:[],phase:'',reliability:'',ease:'',submitter:''}); renderRows(); }));
+  } else {
+    wrap.appendChild(h('div',{class:'subhead'}, h('span',{class:'tag1n'},'1:N'),' VendorItem → Vendor · ',tool.name||'this tool'));
+    const tbl = miniTable(['Vendor','Catalog #','URL',''], tool.vendors, (v)=>[
+      cellSelect(vendorNames, v.vendor, val=>v.vendor=val),
+      cellInput(v,'catalogNumber'),
+      cellInput(v,'url','https://…'),
+    ], i);
+    wrap.appendChild(tbl);
+    wrap.appendChild(addLink('vendor', ()=>{ tool.vendors.push({vendor:'',catalogNumber:'',url:''}); renderRows(); }));
+  }
+  return wrap;
+}
+function miniTable(headers, arr, cellsFor, toolIndex){
+  const tbl = h('table',{class:'mini'});
+  tbl.appendChild(h('thead',{}, h('tr',{}, headers.map(hd=>h('th',{}, hd)))));
+  const tb = h('tbody',{});
+  if(!arr.length){ tb.appendChild(h('tr',{}, h('td',{colspan:headers.length,style:'padding:9px;color:var(--mute)'},'No rows yet — add one below.'))); }
+  arr.forEach((item,idx)=>{
+    const cells = cellsFor(item).map(c=>h('td',{}, c));
+    cells.push(h('td',{class:'minirm',title:'Remove',onclick:()=>{ arr.splice(idx,1); renderRows(); }},'×'));
+    tb.appendChild(h('tr',{}, cells));
+  });
+  tbl.appendChild(tb);
+  return tbl;
+}
+function addLink(label, fn){ return h('div',{class:'add-row',onclick:fn}, '+ Add '+label); }
+
+/* ---- toolbar actions ---- */
+function setFocus(i){ focusIdx=i; rowEls.forEach((el,j)=>el&&el.classList.toggle('rowfocus', j===i)); updateDenormLabel(); }
+function updateDenormLabel(){ if(denormBtn) denormBtn.textContent = 'De-normalize & save (row '+(focusIdx+1)+')'; }
+
+function addRow(){ tools.push(blankTool()); renderRows(); NF.toast('Added a blank tool row','＋'); }
+
+function pasteExcel(){
+  const pasted = [
+    {name:'Nf1+/-;Trp53+/- cis (NPcis)', type:'Animal Model', rrid:'', detail1:'C57BL/6', detail2:'Malignant Peripheral Nerve Sheath Tumor',
+     investigator:'Tyler Jacks', funder:'National Cancer Institute', donor:{species:['Mus musculus']},
+     mutations:[{gene:'Nf1',mutationType:['Intragenic deletion'],alleleType:['Null/knockout'],proteinVariation:''},
+                {gene:'Trp53',mutationType:['Intragenic deletion'],alleleType:['Null/knockout'],proteinVariation:''}],
+     observations:[{text:'cis-Nf1;Trp53 mice develop MPNST with high penetrance.',type:['Tumor incidence'],phase:'adult',submitter:'Pasted'}],
+     vendors:[], applications:[]},
+    {name:'sNF96.2', type:'Cell Line', rrid:'rrid:CVCL_K282', detail1:'Cancer cell line', detail2:'Malignant Peripheral Nerve Sheath Tumor',
+     investigator:'', funder:'', donor:{species:['Homo sapiens'],sex:'Female',age:''},
+     mutations:[{gene:'NF1',mutationType:['Loss-of-function'],alleleType:['Null/knockout'],proteinVariation:''}],
+     observations:[], vendors:[{vendor:'ATCC',catalogNumber:'CRL-2884',url:'https://www.atcc.org/products/crl-2884'}], applications:[]},
+  ];
+  tools.push(...pasted);
+  renderRows();
+  NF.toast('Pasted 2 rows','⇩');
+}
+
+function denormalize(){
+  const tool = tools[focusIdx] || tools[0];
+  if(!tool || !nonEmpty(tool)){ NF.toast('Focus a row with a name first','⚠'); return; }
+  const s = toState(tool);
+  NF.showRows(s);
+}
+
+function saveAll(){
+  const real = tools.filter(nonEmpty);
+  const rows = real.reduce((n,t)=>n + NF.rowCount(toState(t)), 0);
+  NF.toast('Saved '+real.length+' tools · '+rows+' rows written (demo — nothing sent to Synapse)','✓');
+}
+
+/* ---- worked-example: highlight + expand the animal model row ---- */
+document.getElementById('loadEx').onclick = ()=>{
+  focusIdx = 0;
+  expanded[0] = 'mutations';
+  renderRows();
+  const el = rowEls[0];
+  if(el){
+    el.scrollIntoView({behavior:'smooth', block:'center'});
+    el.classList.add('flash');
+    setTimeout(()=>el.classList.remove('flash'), 1700);
+  }
+  const t = tools[0];
+  NF.toast('Highlighted '+t.name+' — its '+t.mutations.length+' mutation rows are expanded below','🧬');
+};
+
+build();
+NF.taskBrief();
+NF.top('B1'); NF.feedback('B1');
+</script>
+</body></html>
