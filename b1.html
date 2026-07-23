@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>B1 · Denormalized Grid — NF Data Entry</title>
+<title>B1 · Denormalized Grid — Vehicle Data Entry</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
@@ -29,39 +29,29 @@
 </style>
 </head>
 <body>
-<script src="data.js"></script>
+<script src="data.cars.js"></script>
 <script src="shared.js"></script>
 <div class="wrap" style="padding-top:26px;padding-bottom:40px">
   <div class="between" style="margin-bottom:16px">
     <div>
-      <div class="eyebrow amber">Track B · Multi-tool · Concept B1</div>
+      <div class="eyebrow amber">Track B · Multi-vehicle · Concept B1</div>
       <h1 style="font-size:30px;margin:4px 0 0">Denormalized Grid</h1>
-      <p class="slate" style="margin:6px 0 0;max-width:680px">The spreadsheet researchers already live in — one row per tool, type-aware cells, paste from Excel. The 1:N children (mutations, observations, vendors) hide inside expandable sub-grids, and one click de-normalizes a flat row back into the real relational tables.</p>
+      <p class="slate" style="margin:6px 0 0;max-width:680px">The spreadsheet dealers already live in — one row per vehicle, type-aware cells, paste from Excel. The 1:N children (trims, owner reviews, dealer listings) hide inside expandable sub-grids, and one click de-normalizes a flat row back into the real relational tables.</p>
     </div>
-    <button class="btn" id="loadEx">Load worked example</button>
+    <button class="btn" id="loadEx">Load sample vehicle</button>
   </div>
   <div id="app"></div>
 </div>
 <script>
 const {h}=NF;
 
-/* which detail keys the two generic detail columns map to, per resource type */
-const DETAIL_KEYS = {
-  'Animal Model':['backgroundStrain','animalModelOfManifestation'],
-  'Cell Line':['cellLineCategory','cellLineManifestation'],
-  'Antibody':['targetAntigen','hostOrganism'],
-  'Genetic Reagent':['insertName','vectorType'],
-  'Biobank':['biobankName','specimenType'],
-  'Patient-Derived Model':['modelSystemType','tumorType'],
-  'Organoid Protocol':['organoidType','derivationSource'],
-  'Computational Tool':['softwareName','softwareType'],
-  'Clinical Assessment Tool':['assessmentName','assessmentType'],
-};
+/* the two generic detail columns map to per-type keys via NF.GRID_DETAILS (dataset-driven) */
 
 /* ---- seed the grid from the three real worked records ---- */
-function seedFromExample(ex, d1key, d2key){
-  const d1 = ex.details[d1key];
-  const d2 = ex.details[d2key];
+function seedFromExample(ex){
+  const keys = NF.GRID_DETAILS.keys[ex.resourceType] || [];
+  const d1 = ex.details[keys[0]];
+  const d2 = ex.details[keys[1]];
   const join = v => Array.isArray(v)? v.join(', ') : (v||'');
   const dev = (ex.development&&ex.development[0])||{};
   return {
@@ -82,9 +72,9 @@ function seedFromExample(ex, d1key, d2key){
 function blankTool(){ return {name:'',type:'',rrid:'',detail1:'',detail2:'',investigator:'',funder:'',donor:null,mutations:[],observations:[],vendors:[],applications:[]}; }
 
 let tools = [
-  seedFromExample(NF.data.examples.animalModel,'backgroundStrain','animalModelOfManifestation'),
-  seedFromExample(NF.data.examples.cellLine,'cellLineCategory','cellLineManifestation'),
-  seedFromExample(NF.data.examples.antibody,'targetAntigen','hostOrganism'),
+  seedFromExample(NF.data.examples.animalModel),
+  seedFromExample(NF.data.examples.cellLine),
+  seedFromExample(NF.data.examples.antibody),
   blankTool(), blankTool(), blankTool(),
 ];
 
@@ -118,7 +108,7 @@ function toState(tool){
 }
 function buildDetails(tool){
   const spec = NF.schema[tool.type]||[];
-  const keys = DETAIL_KEYS[tool.type]||[];
+  const keys = NF.GRID_DETAILS.keys[tool.type]||[];
   const d = {};
   [tool.detail1, tool.detail2].forEach((val,i)=>{
     const key = keys[i]; if(!key || !val) return;
@@ -154,7 +144,7 @@ function build(){
   app.innerHTML='';
   const frame = h('div',{class:'frame'},
     h('div',{class:'frame-bar'}, h('i',{class:'r'}),h('i',{class:'y'}),h('i',{class:'g'}),
-      h('span',{class:'frame-title'}, 'tools.grid — denormalized editor'),
+      h('span',{class:'frame-title'}, 'inventory.grid — denormalized editor'),
       h('span',{class:'right'}, h('span',{class:'dotpulse'}),'Draft autosaved')),
     h('div',{class:'toolbar'},
       h('button',{class:'btn sm',onclick:addRow},'+ Add row'),
@@ -165,12 +155,12 @@ function build(){
     h('div',{class:'gridscroll'},
       h('table',{class:'tbl grid'},
         h('thead',{}, h('tr',{},
-          ['Name','Type','Background / Category / Antigen','Manifestation / Host','Investigator','Funder','# Mut','# Obs','# Vend',''].map(
+          ['Name','Type',NF.GRID_DETAILS.header1,NF.GRID_DETAILS.header2,'Designer','Brand','# Trims','# Reviews','# Listings',''].map(
             (t,i)=>h('th',{style:(i>=6&&i<=8)?'text-align:center':null}, t)))),
         (tbody = h('tbody',{})))),
     h('div',{class:'note',style:'padding:12px 16px;border-top:1px solid var(--line)'},
-      'Click a ',h('b',{},'# Mut / # Obs / # Vend'),' cell to expand that tool’s child rows as an editable sub-grid — that’s the 1:N handling. ',
-      h('b',{},'De-normalize & save'),' explodes the focused row into rows across Resource, Details, Donor, Mutation, Development, Observation and Vendor tables.'));
+      'Click a ',h('b',{},'# Trims / # Reviews / # Listings'),' cell to expand that vehicle’s child rows as an editable sub-grid — that’s the 1:N handling. ',
+      h('b',{},'De-normalize & save'),' explodes the focused row into rows across the Vehicle, Specs, Factory, Trim, Design, Owner Review and Dealer listing tables.'));
   app.appendChild(invList);
   app.appendChild(frame);
   renderRows();
@@ -182,7 +172,7 @@ function renderRows(){
   tools.forEach((tool,i)=>{
     const tr = h('tr',{onfocusin:()=>setFocus(i)});
     rowEls[i]=tr;
-    tr.appendChild(h('td',{}, cellInput(tool,'name','New tool…')));
+    tr.appendChild(h('td',{}, cellInput(tool,'name','New vehicle…')));
     tr.appendChild(h('td',{}, cellSelect(NF.vocab.resourceType, tool.type, v=>{ tool.type=v; }, 'Type…')));
     tr.appendChild(h('td',{}, cellInput(tool,'detail1')));
     tr.appendChild(h('td',{}, cellInput(tool,'detail2')));
@@ -214,37 +204,19 @@ function subRow(tool,i,kind){
   return h('tr',{class:'sub'}, h('td',{colspan:10}, childGrid(tool,i,kind)));
 }
 function childGrid(tool,i,kind){
+  const cfg = NF.CHILD_SCHEMA[kind]; const arr = tool[kind];
   const wrap = h('div',{class:'subwrap'});
-  if(kind==='mutations'){
-    wrap.appendChild(h('div',{class:'subhead'}, h('span',{class:'tag1n'},'1:N'),' Mutations → MutationDetails · ',tool.name||'this tool'));
-    const tbl = miniTable(['Affected gene','Mutation type','Allele type','Protein variation',''], tool.mutations, (m)=>[
-      cellInput(m,'gene','Nf1'),
-      arrInput(m,'mutationType','comma-separated'),
-      arrInput(m,'alleleType','comma-separated'),
-      cellInput(m,'proteinVariation','p.…'),
-    ], i);
-    wrap.appendChild(tbl);
-    wrap.appendChild(addLink('mutation', ()=>{ tool.mutations.push({gene:'',mutationType:[],alleleType:[],proteinVariation:''}); renderRows(); }));
-  } else if(kind==='observations'){
-    wrap.appendChild(h('div',{class:'subhead'}, h('span',{class:'tag1n'},'1:N'),' Observations · ',tool.name||'this tool'));
-    const tbl = miniTable(['Observation','Type','Phase','Submitter',''], tool.observations, (o)=>[
-      cellInput(o,'text','Phenotype note…'),
-      arrInput(o,'type','comma-separated'),
-      cellSelect(NF.vocab.observationPhase, o.phase, v=>o.phase=v),
-      cellInput(o,'submitter'),
-    ], i);
-    wrap.appendChild(tbl);
-    wrap.appendChild(addLink('observation', ()=>{ tool.observations.push({text:'',type:[],phase:'',reliability:'',ease:'',submitter:''}); renderRows(); }));
-  } else {
-    wrap.appendChild(h('div',{class:'subhead'}, h('span',{class:'tag1n'},'1:N'),' VendorItem → Vendor · ',tool.name||'this tool'));
-    const tbl = miniTable(['Vendor','Catalog #','URL',''], tool.vendors, (v)=>[
-      cellSelect(vendorNames, v.vendor, val=>v.vendor=val),
-      cellInput(v,'catalogNumber'),
-      cellInput(v,'url','https://…'),
-    ], i);
-    wrap.appendChild(tbl);
-    wrap.appendChild(addLink('vendor', ()=>{ tool.vendors.push({vendor:'',catalogNumber:'',url:''}); renderRows(); }));
-  }
+  wrap.appendChild(h('div',{class:'subhead'}, h('span',{class:'tag1n'},'1:N'),' ',cfg.label,' · ',tool.name||'this vehicle'));
+  const headers = cfg.cols.map(c=>c.label).concat(['']);
+  const cellsFor = item => cfg.cols.map(col=>{
+    if(col.type==='chips')      return arrInput(item,col.key,col.ph);
+    if(col.type==='select')     return cellSelect(NF.vocab[col.vocab]||[], item[col.key], v=>item[col.key]=v);
+    if(col.type==='poolselect') return cellSelect((NF.data[col.pool]||[]).map(x=>x.name), item[col.key], v=>item[col.key]=v);
+    return cellInput(item,col.key,col.ph);
+  });
+  wrap.appendChild(miniTable(headers, arr, cellsFor, i));
+  const blank = ()=>{ const o={}; cfg.cols.forEach(c=>o[c.key]=(c.type==='chips')?[]:''); return o; };
+  wrap.appendChild(addLink(cfg.noun, ()=>{ arr.push(blank()); renderRows(); }));
   return wrap;
 }
 function miniTable(headers, arr, cellsFor, toolIndex){
@@ -266,20 +238,20 @@ function addLink(label, fn){ return h('div',{class:'add-row',onclick:fn}, '+ Add
 function setFocus(i){ focusIdx=i; rowEls.forEach((el,j)=>el&&el.classList.toggle('rowfocus', j===i)); updateDenormLabel(); }
 function updateDenormLabel(){ if(denormBtn) denormBtn.textContent = 'De-normalize & save (row '+(focusIdx+1)+')'; }
 
-function addRow(){ tools.push(blankTool()); renderRows(); NF.toast('Added a blank tool row','＋'); }
+function addRow(){ tools.push(blankTool()); renderRows(); NF.toast('Added a blank vehicle row','＋'); }
 
 function pasteExcel(){
   const pasted = [
-    {name:'Nf1+/-;Trp53+/- cis (NPcis)', type:'Animal Model', rrid:'', detail1:'C57BL/6', detail2:'Malignant Peripheral Nerve Sheath Tumor',
-     investigator:'Tyler Jacks', funder:'National Cancer Institute', donor:{species:['Mus musculus']},
-     mutations:[{gene:'Nf1',mutationType:['Intragenic deletion'],alleleType:['Null/knockout'],proteinVariation:''},
-                {gene:'Trp53',mutationType:['Intragenic deletion'],alleleType:['Null/knockout'],proteinVariation:''}],
-     observations:[{text:'cis-Nf1;Trp53 mice develop MPNST with high penetrance.',type:['Tumor incidence'],phase:'adult',submitter:'Pasted'}],
-     vendors:[], applications:[]},
-    {name:'sNF96.2', type:'Cell Line', rrid:'rrid:CVCL_K282', detail1:'Cancer cell line', detail2:'Malignant Peripheral Nerve Sheath Tumor',
-     investigator:'', funder:'', donor:{species:['Homo sapiens'],sex:'Female',age:''},
-     mutations:[{gene:'NF1',mutationType:['Loss-of-function'],alleleType:['Null/knockout'],proteinVariation:''}],
-     observations:[], vendors:[{vendor:'ATCC',catalogNumber:'CRL-2884',url:'https://www.atcc.org/products/crl-2884'}], applications:[]},
+    {name:'2023 Ford F-150 XLT SuperCrew', type:'Pickup Truck', rrid:'VIN:1FTFW1E80PFA12345', detail1:'5.5-ft short bed', detail2:'Crew cab',
+     investigator:'James Whitfield', funder:'Ford', donor:{species:['North America'],sex:'Domestic',age:'2023'},
+     mutations:[{gene:'XLT',mutationType:['Towing package','Adaptive cruise'],alleleType:['Four-wheel drive'],proteinVariation:'5.0L V8'}],
+     observations:[{text:'Tows my 7,000-lb trailer without breaking a sweat; the crew cab is huge inside.',type:['Towing capability'],phase:'First year',submitter:'verified owner'}],
+     vendors:[{vendor:'Galpin Ford',catalogNumber:'STK-F55012',url:'https://www.galpinford.com/inventory/'}], applications:['Towing','Commuting']},
+    {name:'2024 Tesla Model 3 Long Range', type:'Electric Vehicle', rrid:'VIN:5YJ3E1EB7PF123456', detail1:'BEV (Battery Electric)', detail2:'NACS / Tesla, DC Fast',
+     investigator:'Grace Liu', funder:'Tesla', donor:{species:['North America'],sex:'Both',age:'2024'},
+     mutations:[{gene:'Long Range',mutationType:['Premium audio','Wireless charging'],alleleType:['All-wheel drive'],proteinVariation:'Electric Dual Motor'}],
+     observations:[{text:'Real-world range easily clears 300 miles in mild weather; charging on a road trip was painless.',type:['Fuel economy'],phase:'First month',submitter:'verified owner'}],
+     vendors:[{vendor:'Tesla Delivery Center',catalogNumber:'STK-TSLA3LR',url:'https://www.tesla.com/findus'}], applications:['Commuting','Road trips']},
   ];
   tools.push(...pasted);
   renderRows();
@@ -296,7 +268,7 @@ function denormalize(){
 function saveAll(){
   const real = tools.filter(nonEmpty);
   const rows = real.reduce((n,t)=>n + NF.rowCount(toState(t)), 0);
-  NF.toast('Saved '+real.length+' tools · '+rows+' rows written (demo — nothing sent to Synapse)','✓');
+  NF.toast('Saved '+real.length+' vehicles · '+rows+' rows written (demo — nothing sent to the catalog)','✓');
 }
 
 /* ---- worked-example: highlight + expand the animal model row ---- */
@@ -311,7 +283,7 @@ document.getElementById('loadEx').onclick = ()=>{
     setTimeout(()=>el.classList.remove('flash'), 1700);
   }
   const t = tools[0];
-  NF.toast('Highlighted '+t.name+' — its '+t.mutations.length+' mutation rows are expanded below','🧬');
+  NF.toast('Highlighted '+t.name+' — its '+t.mutations.length+' trim rows are expanded below','🚗');
 };
 
 build();

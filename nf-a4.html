@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A4 · Node-Graph Canvas — NF Data Entry</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .cv-grid{display:grid;grid-template-columns:160px 1fr 292px}
+  .pal{padding:14px 12px;border-right:1px solid var(--line2);background:var(--panel2);height:560px;overflow-y:auto}
+  .pal h4{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-bottom:10px}
+  .pal-item{display:flex;flex-direction:column;gap:1px;border:1px solid var(--line);border-radius:8px;padding:7px 9px;cursor:pointer;background:#fff;transition:.12s;margin-bottom:7px}
+  .pal-item:hover{border-color:var(--blue);background:var(--blue-tint2);transform:translateX(2px)}
+  .pal-item .pn{font-size:13px;font-weight:600;color:var(--ink)}
+  .pal-item .pd{font-size:10.5px;color:var(--mute)}
+  .canvas{position:relative;height:560px;overflow:hidden;background:var(--panel3);
+    background-image:radial-gradient(var(--line) 1px, transparent 1px);background-size:22px 22px}
+  .canvas svg{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:0}
+  .cnode{position:absolute;width:132px;background:#fff;border:1px solid var(--line);border-radius:9px;
+    padding:8px 10px;box-shadow:var(--shadow-sm);cursor:grab;user-select:none;z-index:1;transition:box-shadow .12s,border-color .12s}
+  .cnode:hover{box-shadow:var(--shadow)}
+  .cnode:active{cursor:grabbing}
+  .cnode.active{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-tint)}
+  .cn-h{display:flex;align-items:center;gap:6px;margin-bottom:2px}
+  .cn-kind{font-size:9.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mute)}
+  .cn-x{margin-left:auto;cursor:pointer;color:var(--mute);font-size:14px;line-height:1;width:16px;height:16px;border-radius:5px;display:flex;align-items:center;justify-content:center}
+  .cn-x:hover{background:var(--red-tint);color:var(--red)}
+  .cn-title{font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cn-sub{font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+  .cnode.resource{background:var(--dark);border-color:var(--dark);width:152px}
+  .cnode.resource .cn-kind{color:#7FB8DC}
+  .cnode.resource .cn-title{color:#fff}
+  .cnode.resource .cn-sub{color:#9FB3C4}
+  .cnode.resource.active{box-shadow:0 0 0 3px rgba(31,155,234,.4)}
+  .cnode.details{border-left:3px solid var(--blue)}
+  .cnode.donor{border-left:3px solid var(--green)}
+  .cnode.mutation{border-left:3px solid var(--amber)}
+  .cnode.development{border-left:3px solid var(--green)}
+  .cnode.investigator,.cnode.publication{border-left:3px solid var(--sky)}
+  .cnode.observation{border-left:3px solid var(--blue)}
+  .cnode.vendoritem{border-left:3px solid var(--slate)}
+  .cnode.application{border-left:3px solid var(--amber)}
+  .insp{border-left:1px solid var(--line2);padding:16px;background:var(--panel2);height:560px;overflow-y:auto}
+  .insp h4{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-bottom:2px}
+  .insp .itag{font-size:19px;font-weight:700;margin:0 0 14px}
+</style>
+</head>
+<body>
+<script src="data.js"></script>
+<script src="shared.js"></script>
+<div class="wrap" style="padding-top:26px;padding-bottom:40px">
+  <div class="between" style="margin-bottom:16px">
+    <div>
+      <div class="eyebrow">Track A · Single tool · Concept A4</div>
+      <h1 style="font-size:30px;margin:4px 0 0">Node-Graph Canvas</h1>
+      <p class="slate" style="margin:6px 0 0;max-width:660px">The relational model, exposed on purpose. Drop nodes from the palette, drag them around, and watch each one wire itself to the central Resource. Click a node to edit its fields in the inspector — every node is a row (or two) in a table.</p>
+    </div>
+    <button class="btn" id="loadEx">Peek at a filled example</button>
+  </div>
+  <div id="app"></div>
+</div>
+<script>
+const {h,field,select,linker,chips,detailControl,schema,vocab}=NF;
+const SVGNS='http://www.w3.org/2000/svg';
+
+let S = NF.blankState('');
+const NODES = [];
+let RID = null;      // resource node id
+let sel = null;      // selected node object
+let idc = 0;
+const uid = ()=>'n'+(++idc);
+const clamp=(v,a,b)=>Math.max(a,Math.min(v,b));
+const trunc=(s,n)=>{ s=s==null?'':String(s); return s.length>n?s.slice(0,n)+'…':s; };
+const arrRemove=(arr,o)=>{ const i=arr.indexOf(o); if(i>=0)arr.splice(i,1); };
+const countFilled=o=>Object.values(o||{}).filter(v=>Array.isArray(v)?v.length:v).length;
+
+const PAL=[
+  ['Details','Type-specific fields'],
+  ['Donor','Species · sex · age'],
+  ['Mutation','Gene → Details (1:N)'],
+  ['Development','Provenance (1:N)'],
+  ['Investigator','Link a person'],
+  ['Publication','Link a paper'],
+  ['Observation','Phenotype note (1:N)'],
+  ['VendorItem','Vendor + catalog #'],
+  ['Application','Assay uses'],
+];
+const SINGLE={Details:1,Donor:1,Application:1};
+
+/* ---------- scaffold ---------- */
+const app=document.getElementById('app');
+let canvas, svg, insp, rowsPill, tablesPill;
+
+function buildFrame(){
+  const pal=h('div',{class:'pal'}, h('h4',{},'Palette'),
+    PAL.map(([k,d])=>h('div',{class:'pal-item',onclick:()=>paletteAdd(k)},
+      h('span',{class:'pn'},k), h('span',{class:'pd'},d))),
+    h('div',{class:'note',style:'margin-top:8px'},'Click to add. Every node links to the Resource hub.'));
+  canvas=h('div',{class:'canvas',onclick:e=>{ if(e.target===canvas) selectNode(null); }});
+  svg=document.createElementNS(SVGNS,'svg'); canvas.appendChild(svg);
+  insp=h('div',{class:'insp'});
+  rowsPill=h('span',{class:'pill blue'},'1 row');
+  tablesPill=h('span',{class:'pill grey'},'1 table');
+  const toolbar=h('div',{style:'display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line)'},
+    rowsPill, tablesPill,
+    h('span',{class:'note'},'· nodes = rows this writes'),
+    h('span',{style:'flex:1'}),
+    h('button',{class:'btn sm',onclick:()=>NF.showRows(S)},'See rows this writes'),
+    h('button',{class:'btn sm',onclick:clearAll},'Clear'),
+    h('button',{class:'btn sm green',onclick:()=>NF.toast('Saved '+NF.rowCount(S)+' rows across '+NF.tableCount(S)+' tables (demo — nothing written)','✓')},'✓ Save'));
+  const frame=h('div',{class:'frame'},
+    h('div',{class:'frame-bar'}, h('i',{class:'r'}),h('i',{class:'y'}),h('i',{class:'g'}),
+      h('span',{class:'frame-title'},'Tool graph — direct manipulation'),
+      h('span',{class:'right'}, h('span',{class:'dotpulse'}),'Draft autosaved')),
+    toolbar,
+    h('div',{class:'cv-grid'}, pal, canvas, insp));
+  app.appendChild(frame);
+}
+
+/* ---------- nodes ---------- */
+function initCanvas(){
+  const cw=canvas.clientWidth, ch=canvas.clientHeight;
+  const rn=makeNode('Resource', null, null, {x:cw/2-76, y:ch/2-34});
+  RID=rn.id;
+}
+function defaultPos(){
+  const cw=canvas.clientWidth||600, ch=canvas.clientHeight||560;
+  const i=NODES.length, ang=i*0.9, r=95+i*8;
+  return {x:clamp(cw/2-66+Math.cos(ang)*r,6,cw-138), y:clamp(ch/2-28+Math.sin(ang)*r,6,ch-64)};
+}
+function makeNode(kind,ref,parentId,pos){
+  const n={id:uid(),kind,ref,parentId,x:Math.round(pos.x),y:Math.round(pos.y)};
+  const title=h('div',{class:'cn-title'}), sub=h('div',{class:'cn-sub'});
+  n._title=title; n._sub=sub;
+  const el=h('div',{class:'cnode '+kind.toLowerCase()+(kind==='Resource'?' resource':'')},
+    h('div',{class:'cn-h'}, h('span',{class:'cn-kind'},kind),
+      kind!=='Resource'?h('span',{class:'cn-x',title:'Remove node',onclick:e=>{e.stopPropagation();removeNode(n);}},'×'):null),
+    title, sub);
+  el.style.left=n.x+'px'; el.style.top=n.y+'px';
+  n.el=el; refreshNode(n); makeDraggable(n);
+  canvas.appendChild(el); NODES.push(n);
+  return n;
+}
+function makeDraggable(n){
+  n.el.addEventListener('mousedown',e=>{
+    if(e.target.closest('.cn-x')) return;
+    const sx=e.clientX, sy=e.clientY, ox=n.x, oy=n.y, w=n.el.offsetWidth, hh=n.el.offsetHeight;
+    let moved=false; n.el.style.zIndex=6;
+    function mm(ev){
+      const dx=ev.clientX-sx, dy=ev.clientY-sy;
+      if(Math.abs(dx)+Math.abs(dy)>4) moved=true;
+      n.x=clamp(ox+dx,0,canvas.clientWidth-w); n.y=clamp(oy+dy,0,canvas.clientHeight-hh);
+      n.el.style.left=n.x+'px'; n.el.style.top=n.y+'px'; redraw();
+    }
+    function mu(){ document.removeEventListener('mousemove',mm); document.removeEventListener('mouseup',mu); n.el.style.zIndex=''; if(!moved) selectNode(n); }
+    document.addEventListener('mousemove',mm); document.addEventListener('mouseup',mu);
+    e.preventDefault();
+  });
+}
+function paletteAdd(kind){
+  if(SINGLE[kind]){ const ex=NODES.find(n=>n.kind===kind); if(ex){ NF.toast('Only one '+kind+' per resource','ⓘ'); selectNode(ex); return; } }
+  let ref, parentId=RID;
+  if(kind==='Details') ref=S.details;
+  else if(kind==='Donor'){ S.donor=S.donor||{species:[],sex:'',age:''}; ref=S.donor; }
+  else if(kind==='Mutation'){ const m={gene:'',mutationType:[],alleleType:[],proteinVariation:''}; S.mutations.push(m); ref=m; }
+  else if(kind==='Development'){ const d={investigator:null,publication:null,funder:''}; S.development.push(d); ref=d; }
+  else if(kind==='Observation'){ const o={text:'',type:[],phase:'',reliability:null,ease:null,submitter:''}; S.observations.push(o); ref=o; }
+  else if(kind==='VendorItem'){ const v={vendor:'',catalogNumber:'',url:''}; S.vendorItems.push(v); ref=v; }
+  else if(kind==='Application') ref=S;
+  else if(kind==='Investigator'||kind==='Publication'){
+    const fld=kind==='Investigator'?'investigator':'publication';
+    let dn=NODES.find(n=>n.kind==='Development'&&!n.ref[fld]);
+    if(!dn){ const d={investigator:null,publication:null,funder:''}; S.development.push(d); dn=makeNode('Development',d,RID,defaultPos()); }
+    ref=dn.ref; parentId=dn.id;
+  }
+  const n=makeNode(kind,ref,parentId,defaultPos());
+  updateCounts(); redraw(); selectNode(n);
+}
+function removeNode(n){
+  NODES.filter(c=>c.parentId===n.id).slice().forEach(removeNode);
+  switch(n.kind){
+    case 'Details': Object.keys(S.details).forEach(k=>delete S.details[k]); break;
+    case 'Donor': S.donor=null; break;
+    case 'Mutation': arrRemove(S.mutations,n.ref); break;
+    case 'Development': arrRemove(S.development,n.ref); break;
+    case 'Observation': arrRemove(S.observations,n.ref); break;
+    case 'VendorItem': arrRemove(S.vendorItems,n.ref); break;
+    case 'Application': S.applications=[]; break;
+    case 'Investigator': n.ref.investigator=null; break;
+    case 'Publication': n.ref.publication=null; break;
+  }
+  n.el.remove(); arrRemove(NODES,n);
+  if(sel===n) sel=null;
+  updateCounts(); redraw(); renderInspector();
+}
+function selectNode(n){
+  sel=n||null;
+  NODES.forEach(x=>x.el.classList.toggle('active',x===sel));
+  renderInspector();
+}
+
+/* ---------- connector lines ---------- */
+function center(n){ return {x:n.x+n.el.offsetWidth/2, y:n.y+n.el.offsetHeight/2}; }
+function redraw(){
+  while(svg.firstChild) svg.removeChild(svg.firstChild);
+  NODES.forEach(n=>{
+    if(!n.parentId) return;
+    const p=NODES.find(x=>x.id===n.parentId); if(!p) return;
+    const a=center(n), b=center(p);
+    const l=document.createElementNS(SVGNS,'line');
+    l.setAttribute('x1',a.x); l.setAttribute('y1',a.y); l.setAttribute('x2',b.x); l.setAttribute('y2',b.y);
+    l.setAttribute('stroke', p.kind==='Resource'?'rgba(26,125,187,.35)':'rgba(69,157,69,.5)');
+    l.setAttribute('stroke-width', p.kind==='Resource'?2:2);
+    svg.appendChild(l);
+  });
+}
+
+/* ---------- node labels ---------- */
+function titleOf(n){
+  const r=n.ref;
+  switch(n.kind){
+    case 'Resource': return S.resource.resourceName||'Untitled resource';
+    case 'Details': return NF.detailTable(S.resource.resourceType);
+    case 'Donor': return 'Donor';
+    case 'Mutation': return r.gene||'Mutation';
+    case 'Development': return 'Development';
+    case 'Investigator': return (r.investigator&&r.investigator.name)||'Investigator';
+    case 'Publication': return (r.publication&&r.publication.title)?trunc(r.publication.title,20):'Publication';
+    case 'Observation': return (r.type&&r.type.length)?r.type.join(', '):'Observation';
+    case 'VendorItem': return r.vendor||'VendorItem';
+    case 'Application': return 'Applications';
+  }
+  return n.kind;
+}
+function subOf(n){
+  const r=n.ref;
+  switch(n.kind){
+    case 'Resource': return S.resource.resourceType||'no type yet';
+    case 'Details': return countFilled(S.details)+' fields set';
+    case 'Donor': return (S.donor&&(S.donor.species||[]).join(', '))||'shared entity';
+    case 'Mutation': return r.proteinVariation||(r.mutationType&&r.mutationType.join(', '))||'—';
+    case 'Development': return r.funder||'provenance';
+    case 'Investigator': return (r.investigator&&r.investigator.institution)||'link a person';
+    case 'Publication': return (r.publication&&r.publication.pmid)||'link a paper';
+    case 'Observation': return trunc(r.text,26)||'note';
+    case 'VendorItem': return r.catalogNumber||'catalog #';
+    case 'Application': return (S.applications||[]).join(', ')||'none yet';
+  }
+  return '';
+}
+function refreshNode(n){ n._title.textContent=titleOf(n); n._sub.textContent=subOf(n); }
+function refreshAll(){ NODES.forEach(refreshNode); }
+function afterEdit(){ refreshAll(); updateCounts(); redraw(); }
+function updateCounts(){ rowsPill.textContent=NF.rowCount(S)+' rows'; tablesPill.textContent=NF.tableCount(S)+' tables'; }
+
+/* ---------- inspector ---------- */
+function chipsField(label,target,key,options,hint){
+  const c=chips({value:target[key]||[],options:options}); target[key]=c.get();
+  const sync=()=>{ target[key]=c.get(); afterEdit(); };
+  ['click','keyup','input'].forEach(ev=>c.el.addEventListener(ev,sync));
+  return field(label,c.el,hint);
+}
+function txtField(label,target,key,ph,hint){
+  return field(label, h('input',{class:'input',placeholder:ph||'',value:target[key]||'',oninput:e=>{target[key]=e.target.value;afterEdit();}}), hint);
+}
+function renderInspector(){
+  insp.innerHTML='';
+  if(!sel){
+    insp.appendChild(h('h4',{},'Inspector'));
+    insp.appendChild(h('div',{class:'itag'},'Nothing selected'));
+    insp.appendChild(h('div',{class:'note'},'Click a node on the canvas to edit its fields. Add nodes from the palette on the left, then drag them to arrange the graph. Blue lines link children to the Resource hub; green lines link Investigator / Publication under their Development.'));
+    insp.appendChild(h('div',{style:'margin-top:16px'},
+      h('span',{class:'pill grey'},'drag = move'),' ',h('span',{class:'pill blue'},'click = edit'),' ',h('span',{class:'pill red'},'× = remove')));
+    return;
+  }
+  const n=sel;
+  insp.appendChild(h('div',{class:'between'},
+    h('div',{}, h('h4',{},n.kind+' node'), h('div',{class:'itag'},titleOf(n))),
+    n.kind!=='Resource'?h('span',{class:'btn sm ghost',style:'color:var(--red)',onclick:()=>removeNode(n)},'Remove'):null));
+  const b=insp;
+  if(n.kind==='Resource') inspResource(b);
+  else if(n.kind==='Details') inspDetails(b);
+  else if(n.kind==='Donor') inspDonor(b);
+  else if(n.kind==='Mutation') inspMutation(b,n.ref);
+  else if(n.kind==='Development') inspDevelopment(b,n);
+  else if(n.kind==='Investigator') b.appendChild(invField(n));
+  else if(n.kind==='Publication') b.appendChild(pubField(n));
+  else if(n.kind==='Observation') inspObservation(b,n.ref);
+  else if(n.kind==='VendorItem') inspVendor(b,n);
+  else if(n.kind==='Application') b.appendChild(chipsField('Applications',S,'applications',vocab.applications,'assay uses'));
+}
+function inspResource(b){
+  b.appendChild(txtField('Resource name',S.resource,'resourceName'));
+  b.appendChild(field('Resource type', select(vocab.resourceType,S.resource.resourceType,v=>{
+    S.resource.resourceType=v; Object.keys(S.details).forEach(k=>delete S.details[k]); afterEdit();
+  }),'sets Details table'));
+  b.appendChild(txtField('RRID',S.resource,'rrid','RRID:…'));
+  b.appendChild(chipsField('Synonyms',S.resource,'synonyms',[],'free text'));
+  b.appendChild(field('Description', h('textarea',{class:'input',rows:3,value:S.resource.description,oninput:e=>{S.resource.description=e.target.value;afterEdit();}})));
+}
+function inspDetails(b){
+  const t=S.resource.resourceType;
+  if(!t){ b.appendChild(h('div',{class:'note'},'Pick a Resource type first (select the Resource node) — that decides which detail fields appear here.')); return; }
+  b.appendChild(h('div',{class:'note',style:'margin-bottom:12px'},'Fields for '+NF.detailTable(t)+'. Change the type on the Resource node and this whole set changes.'));
+  (schema[t]||[]).forEach(f=>{
+    const ctrl=detailControl(f,S.details);
+    ['input','change','click','keyup'].forEach(ev=>ctrl.addEventListener(ev,afterEdit));
+    b.appendChild(field(f.label,ctrl,f.type==='chips'?'multi':null));
+  });
+}
+function inspDonor(b){
+  const d=S.donor;
+  b.appendChild(chipsField('Species',d,'species',vocab.species));
+  b.appendChild(field('Sex', select(['Male','Female','Unknown'],d.sex,v=>{d.sex=v;afterEdit();})));
+  b.appendChild(txtField('Age',d,'age'));
+}
+function inspMutation(b,m){
+  b.appendChild(txtField('Affected gene',m,'gene'));
+  b.appendChild(txtField('Protein variation',m,'proteinVariation','p.…'));
+  b.appendChild(chipsField('Mutation type',m,'mutationType',vocab.mutationType,'→ MutationDetails'));
+  b.appendChild(chipsField('Allele type',m,'alleleType',vocab.alleleType));
+}
+function inspDevelopment(b,n){
+  const d=n.ref;
+  b.appendChild(field('Funder', select(NF.data.funders.map(f=>f.name),d.funder,v=>{d.funder=v;afterEdit();}),'shared entity'));
+  b.appendChild(h('div',{class:'note',style:'margin:6px 0 10px'},'Investigator and Publication are their own nodes wired under this Development. Add them:'));
+  b.appendChild(h('div',{class:'flex'},
+    h('button',{class:'btn sm',onclick:()=>childAdd('Investigator',n)}, d.investigator?'Investigator ✓':'+ Investigator'),
+    h('button',{class:'btn sm',onclick:()=>childAdd('Publication',n)}, d.publication?'Publication ✓':'+ Publication')));
+}
+function childAdd(kind,devNode){
+  const fld=kind==='Investigator'?'investigator':'publication';
+  const ex=NODES.find(n=>n.kind===kind&&n.parentId===devNode.id);
+  if(ex){ selectNode(ex); return; }
+  const n=makeNode(kind,devNode.ref,devNode.id,defaultPos());
+  updateCounts(); redraw(); selectNode(n);
+}
+function inspObservation(b,o){
+  b.appendChild(field('Observation', h('textarea',{class:'input',rows:3,value:o.text,oninput:e=>{o.text=e.target.value;afterEdit();}})));
+  b.appendChild(chipsField('Type',o,'type',vocab.observationType));
+  b.appendChild(field('Phase', select(vocab.observationPhase,o.phase,v=>{o.phase=v;afterEdit();})));
+  b.appendChild(field('Reliability', select(['High','Medium','Low'],o.reliability,v=>{o.reliability=v;afterEdit();})));
+}
+function inspVendor(b,n){
+  b.appendChild(vendorField(n));
+  b.appendChild(txtField('Catalog number',n.ref,'catalogNumber'));
+  b.appendChild(txtField('URL',n.ref,'url','https://…'));
+}
+function invField(n){
+  const box=h('div',{});
+  function paint(){ box.innerHTML='';
+    const inv=n.ref.investigator;
+    if(inv){ box.appendChild(h('div',{class:'linked'},'🔗 ',h('strong',{},inv.name||'(unnamed)'), inv.institution?(' · '+inv.institution):'',
+        h('span',{class:'ok'}, inv._new?'new ✎':'linked ✓'),
+        h('span',{class:'btn sm ghost',style:'margin-left:6px',onclick:()=>{n.ref.investigator=null;afterEdit();paint();}},'change'))); }
+    else { const l=linker({pool:NF.data.investigators,placeholder:'Search investigator…',describe:p=>p.institution||'',
+        onPick:it=>{ n.ref.investigator=it._new?{name:it.name,institution:'',orcid:'',_new:true}:{name:it.name,institution:it.institution,orcid:it.orcid}; afterEdit(); paint(); NF.toast(it._new?('Will create "'+it.name+'"'):('Linked '+it.name),'🔗'); }});
+      box.appendChild(field('Investigator',l.el,'search 60 known people')); }
+  }
+  paint(); return box;
+}
+function pubField(n){
+  const box=h('div',{});
+  function paint(){ box.innerHTML='';
+    const p=n.ref.publication;
+    if(p){ box.appendChild(h('div',{class:'linked blue'},'🔗 ',h('strong',{},trunc(p.title||'(untitled)',44)), p.pmid?(' · '+p.pmid):'',
+        h('span',{class:'ok'}, p._new?'new ✎':'linked ✓'),
+        h('span',{class:'btn sm ghost',style:'margin-left:6px',onclick:()=>{n.ref.publication=null;afterEdit();paint();}},'change'))); }
+    else { const l=linker({pool:NF.data.publications,placeholder:'Search title / DOI / PMID…',describe:p=>p.pmid||'',
+        onPick:it=>{ n.ref.publication=it._new?{title:it.name,_new:true}:{title:it.title,doi:it.doi,pmid:it.pmid}; afterEdit(); paint(); NF.toast(it._new?'New publication queued':'Linked publication','🔗'); }});
+      box.appendChild(field('Publication',l.el)); }
+  }
+  paint(); return box;
+}
+function vendorField(n){
+  const box=h('div',{});
+  function paint(){ box.innerHTML='';
+    if(n.ref.vendor){ box.appendChild(h('div',{class:'linked'},'🔗 ',h('strong',{},n.ref.vendor),
+        h('span',{class:'ok'},'linked ✓'),
+        h('span',{class:'btn sm ghost',style:'margin-left:6px',onclick:()=>{n.ref.vendor='';afterEdit();paint();}},'change'))); }
+    else { const l=linker({pool:NF.data.vendors,placeholder:'Search vendor…',describe:p=>p.url||'',
+        onPick:it=>{ n.ref.vendor=it.name; if(!it._new&&it.url&&!n.ref.url)n.ref.url=it.url; afterEdit(); paint(); NF.toast(it._new?('Will create "'+it.name+'"'):('Linked '+it.name),'🔗'); }});
+      box.appendChild(field('Vendor',l.el,'shared entity')); }
+  }
+  paint(); return box;
+}
+
+/* ---------- clear + worked example ---------- */
+function clearAll(){
+  NODES.slice().forEach(n=>n.el.remove()); NODES.length=0; sel=null;
+  S=NF.blankState('');
+  initCanvas(); updateCounts(); redraw(); renderInspector();
+}
+function ring(items,cx,cy,rx,ry,start,cw,ch){
+  const w=132,hh=52;
+  items.forEach((it,i)=>{
+    const a=start+i*(2*Math.PI/items.length);
+    const x=clamp(cx+Math.cos(a)*rx-w/2,4,cw-w-4);
+    const y=clamp(cy+Math.sin(a)*ry-hh/2,4,ch-hh-4);
+    makeNode(it.kind,it.ref,RID,{x,y});
+  });
+}
+function loadExample(){
+  clearAll();
+  const ex=NF.data.examples.animalModel;
+  S.resource={resourceName:ex.resourceName,resourceType:'Animal Model',rrid:ex.rrid||'',synonyms:ex.synonyms||[],description:ex.description||'',usageRequirements:ex.usageRequirements||[],howToAcquire:ex.howToAcquire||''};
+  S.details=Object.assign({},ex.details);
+  S.donor=Object.assign({species:[],sex:'',age:''},ex.donor);
+  S.mutations=ex.mutations.map(m=>Object.assign({},m));
+  S.development=ex.development.map(d=>({investigator:d.investigator?Object.assign({},d.investigator):null,publication:d.publication?Object.assign({},d.publication):null,funder:d.funder||''}));
+  S.observations=ex.observations.map(o=>Object.assign({},o));
+  const cw=canvas.clientWidth, ch=canvas.clientHeight, cx=cw/2, cy=ch/2;
+  const inner=[{kind:'Details',ref:S.details},{kind:'Donor',ref:S.donor},{kind:'Mutation',ref:S.mutations[0]},{kind:'Mutation',ref:S.mutations[1]},{kind:'Development',ref:S.development[0]}];
+  ring(inner,cx,cy,Math.min(cw*0.24,190),Math.min(ch*0.26,150),-Math.PI/2,cw,ch);
+  ring(S.observations.map(o=>({kind:'Observation',ref:o})),cx,cy,Math.min(cw*0.44,300),Math.min(ch*0.44,245),-Math.PI/2+0.3,cw,ch);
+  refreshAll(); updateCounts(); redraw(); selectNode(null);
+  NF.toast('Loaded '+ex.resourceName+' — '+NF.rowCount(S)+' rows wired to the Resource','🧬');
+}
+
+/* ---------- boot ---------- */
+buildFrame();
+initCanvas();
+updateCounts();
+renderInspector();
+redraw();
+document.getElementById('loadEx').onclick=loadExample;
+
+NF.taskBrief();
+NF.top('A4'); NF.feedback('A4');
+</script>
+</body></html>

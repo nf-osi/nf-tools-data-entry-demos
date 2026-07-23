@@ -3,8 +3,16 @@
    demo reuses the same entity-linker, chip input, record-graph, completeness meter and
    "rows that will be written" preview. No build step, no framework. */
 (function(){
-const D = window.NF_DATA || {};
+/* Car data model — the sole dataset (data.cars.js → window.NF_DATA_CARS).
+   The runtime is car-native: display names come from D.tables / D.detailTables,
+   the per-category field schema from D.schema, child grids from D.childSchema. */
+/* Two flavors share this runtime. A page loads exactly one dataset:
+   cars demos load data.cars.js (window.NF_DATA_CARS); NF demos load data.js (window.NF_DATA).
+   Car pages get car labels/schema from the dataset; NF pages fall back to the NF built-ins below. */
+const D = window.NF_DATA_CARS || window.NF_DATA || {};
 const NF = window.NF = { data: D, vocab: D.vocab || {} };
+NF.isCars = !!window.NF_DATA_CARS;
+NF.flavor = NF.isCars ? 'cars' : 'nf';
 
 /* ---------- tiny DOM builder ---------- */
 function h(tag, attrs, ...kids){
@@ -37,12 +45,12 @@ const CONCEPTS = {
   A2:['Smart Long-Form','One page; conditional sections + inline repeaters.'],
   A3:['AI Draft & Approve','Paste a source; AI drafts the graph, you approve rows.'],
   A4:['Node-Graph Canvas','Drag & wire the relational graph directly.'],
-  A5:['Record Inspector','Expandable cards for correcting an existing tool.'],
+  A5:['Record Inspector','Expandable cards for correcting an existing vehicle.'],
   B1:['Denormalized Grid','Joined spreadsheet, sub-grids for children.'],
   B2:['Import & Column Mapping','Upload CSV, map columns, review a diff.'],
   B3:['Batch Wizard + Shared Defaults','Set shared context once, rip through a queue.'],
   B4:['Split-View Master-Detail','List left, editable record right; arrow down.'],
-  B5:['AI Batch Extraction & Triage','AI proposes many tools; work an approval queue.'],
+  B5:['AI Batch Extraction & Triage','AI proposes many vehicles; work an approval queue.'],
 };
 NF.CONCEPTS = CONCEPTS;
 
@@ -204,7 +212,11 @@ NF.blankState=function(type){
 const TYPE_DETAIL={'Animal Model':'AnimalModelDetails','Cell Line':'CellLineDetails','Antibody':'AntibodyDetails',
   'Genetic Reagent':'GeneticReagentDetails','Biobank':'BiobankDetails','Patient-Derived Model':'PatientDerivedModelDetails',
   'Organoid Protocol':'OrganoidProtocolDetails','Computational Tool':'ComputationalToolDetails','Clinical Assessment Tool':'ClinicalAssessmentToolDetails'};
-NF.detailTable=t=>TYPE_DETAIL[t]||'Details';
+NF.detailTable=t=>(D.detailTables&&D.detailTables[t])||TYPE_DETAIL[t]||'Details';
+/* logical-table + cell-key display labels (renames Donor→Factory, Mutation→Trim, … in cars) */
+NF.TABLES = D.tables || {};
+NF.T = key => (NF.TABLES && NF.TABLES[key]) || key;   // table-name label
+NF.K = key => (NF.TABLES && NF.TABLES[key]) || key;   // cell-key label
 
 NF.completeness=function(s){
   let have=0,need=0; const req=[['resource.resourceName',s.resource.resourceName],['resource.resourceType',s.resource.resourceType],
@@ -218,15 +230,15 @@ NF.graph=function(state){
   const s=state, g=h('div',{class:'graph'});
   const on=v=>v&&(Array.isArray(v)?v.length:(typeof v==='object'?Object.keys(v).length:true));
   g.appendChild(h('h4',{},'Record graph · live'));
-  g.appendChild(h('div',{class:'gnode root'}, 'Resource', h('span',{},'1')));
+  g.appendChild(h('div',{class:'gnode root'}, NF.T('Resource'), h('span',{},'1')));
   const kids=h('div',{class:'gkids'});
   kids.appendChild(h('div',{class:on(s.details)?'gnode on':'gnode off'}, NF.detailTable(s.resource.resourceType), h('span',{},on(s.details)?'1':'—')));
-  if(s.donor!==undefined) kids.appendChild(h('div',{class:s.donor?'gnode child':'gnode off'}, 'Donor', h('span',{}, s.donor?'linked ✓':'—')));
-  kids.appendChild(h('div',{class:s.mutations.length?'gnode pending':'gnode off'}, 'Mutation → Details', h('span',{}, s.mutations.length?(s.mutations.length+'×'):'—')));
-  kids.appendChild(h('div',{class:s.development.length?'gnode child':'gnode off'}, 'Development', h('span',{}, s.development.length?'linked ✓':'—')));
-  kids.appendChild(h('div',{class:s.observations.length?'gnode pending':'gnode off'}, 'Observation', h('span',{}, s.observations.length?(s.observations.length+'×'):'—')));
-  if(s.vendorItems.length) kids.appendChild(h('div',{class:'gnode child'}, 'VendorItem', h('span',{},s.vendorItems.length+'×')));
-  if(s.applications.length) kids.appendChild(h('div',{class:'gnode child'}, 'ResourceApplication', h('span',{},'1')));
+  if(s.donor!==undefined) kids.appendChild(h('div',{class:s.donor?'gnode child':'gnode off'}, NF.T('Donor'), h('span',{}, s.donor?'linked ✓':'—')));
+  kids.appendChild(h('div',{class:s.mutations.length?'gnode pending':'gnode off'}, NF.T('Mutation')+' → Details', h('span',{}, s.mutations.length?(s.mutations.length+'×'):'—')));
+  kids.appendChild(h('div',{class:s.development.length?'gnode child':'gnode off'}, NF.T('Development'), h('span',{}, s.development.length?'linked ✓':'—')));
+  kids.appendChild(h('div',{class:s.observations.length?'gnode pending':'gnode off'}, NF.T('Observation'), h('span',{}, s.observations.length?(s.observations.length+'×'):'—')));
+  if(s.vendorItems.length) kids.appendChild(h('div',{class:'gnode child'}, NF.T('VendorItem'), h('span',{},s.vendorItems.length+'×')));
+  if(s.applications.length) kids.appendChild(h('div',{class:'gnode child'}, NF.T('ResourceApplication'), h('span',{},'1')));
   g.appendChild(kids);
   const pct=NF.completeness(s);
   g.appendChild(h('div',{class:'gmeta'}, 'Completeness',
@@ -262,20 +274,20 @@ NF.rowsPreview=function(s){
   const box=h('div',{class:'rowset'});
   const row=(cls,cells)=>h('div',{class:'row '+(cls||'')}, cells.map(([k,v])=>h('span',{},h('span',{class:'k'},k+': '),h('span',{class:'v'},v))));
   const grp=(t,n)=>box.appendChild(h('div',{class:'t'},t+(n>1?(' ×'+n):'')));
-  grp('Resource',1); box.appendChild(row('new',[['resourceName',s.resource.resourceName||'—'],['resourceType',s.resource.resourceType||'—'],['rrid',s.resource.rrid||'—']]));
+  grp(NF.T('Resource'),1); box.appendChild(row('new',[[NF.K('resourceName'),s.resource.resourceName||'—'],[NF.K('resourceType'),s.resource.resourceType||'—'],[NF.K('rrid'),s.resource.rrid||'—']]));
   if(Object.keys(s.details).length){ grp(NF.detailTable(s.resource.resourceType),1);
     box.appendChild(row('new', Object.entries(s.details).slice(0,6).map(([k,v])=>[k,Array.isArray(v)?v.join(', '):String(v)]))); }
-  if(s.donor){ grp('Donor',1); box.appendChild(row('link',[['species',(s.donor.species||[]).join(', ')||'—'],['sex',s.donor.sex||'—'],['age',s.donor.age||'—']])); }
-  if(s.mutations.length){ grp('Mutation → MutationDetails',s.mutations.length);
-    s.mutations.forEach(m=>box.appendChild(row('new',[['gene',m.gene||'—'],['mutationType',(m.mutationType||[]).join(', ')||'—'],['proteinVariation',m.proteinVariation||'—']]))); }
-  if(s.development.length){ grp('Development → Investigator / Publication / Funder',s.development.length);
-    s.development.forEach(d=>box.appendChild(row(d.investigator&&d.investigator._new?'new':'link',[['investigator',d.investigator?d.investigator.name:'—'],['publication',d.publication?(d.publication.doi||d.publication.title||'—'):'—'],['funder',d.funder||'—']]))); }
-  if(s.observations.length){ grp('Observation',s.observations.length);
-    s.observations.slice(0,3).forEach(o=>box.appendChild(row('new',[['type',(o.type||[]).join(', ')||'—'],['text',(o.text||'').slice(0,60)+'…']])));
-    if(s.observations.length>3) box.appendChild(h('div',{class:'note',style:'margin:2px 0 0'},'…and '+(s.observations.length-3)+' more observation rows')); }
-  if(s.vendorItems.length){ grp('VendorItem → Vendor',s.vendorItems.length);
-    s.vendorItems.forEach(v=>box.appendChild(row('link',[['vendor',v.vendor||'—'],['catalogNumber',v.catalogNumber||'—']]))); }
-  if(s.applications.length){ grp('ResourceApplication',1); box.appendChild(row('new',[['applications',s.applications.join(', ')]])); }
+  if(s.donor){ grp(NF.T('Donor'),1); box.appendChild(row('link',[[NF.K('species'),(s.donor.species||[]).join(', ')||'—'],[NF.K('sex'),s.donor.sex||'—'],[NF.K('age'),s.donor.age||'—']])); }
+  if(s.mutations.length){ grp(NF.T('Mutation')+' → '+NF.T('MutationDetails'),s.mutations.length);
+    s.mutations.forEach(m=>box.appendChild(row('new',[[NF.K('gene'),m.gene||'—'],[NF.K('mutationType'),(m.mutationType||[]).join(', ')||'—'],[NF.K('proteinVariation'),m.proteinVariation||'—']]))); }
+  if(s.development.length){ grp(NF.T('Development')+' → '+NF.K('investigator')+' / '+NF.K('publication')+' / '+NF.K('funder'),s.development.length);
+    s.development.forEach(d=>box.appendChild(row(d.investigator&&d.investigator._new?'new':'link',[[NF.K('investigator'),d.investigator?d.investigator.name:'—'],[NF.K('publication'),d.publication?(d.publication.doi||d.publication.title||'—'):'—'],[NF.K('funder'),d.funder||'—']]))); }
+  if(s.observations.length){ grp(NF.T('Observation'),s.observations.length);
+    s.observations.slice(0,3).forEach(o=>box.appendChild(row('new',[[NF.K('type'),(o.type||[]).join(', ')||'—'],[NF.K('text'),(o.text||'').slice(0,60)+'…']])));
+    if(s.observations.length>3) box.appendChild(h('div',{class:'note',style:'margin:2px 0 0'},'…and '+(s.observations.length-3)+' more '+NF.T('Observation').toLowerCase()+' rows')); }
+  if(s.vendorItems.length){ grp(NF.T('VendorItem')+' → '+NF.T('Vendor'),s.vendorItems.length);
+    s.vendorItems.forEach(v=>box.appendChild(row('link',[[NF.K('vendor'),v.vendor||'—'],[NF.K('catalogNumber'),v.catalogNumber||'—']]))); }
+  if(s.applications.length){ grp(NF.T('ResourceApplication'),1); box.appendChild(row('new',[[NF.K('applications'),s.applications.join(', ')]])); }
   const foot=h('div',{style:'margin-top:16px;padding-top:12px;border-top:1px solid var(--line);font-family:inherit'},
     h('span',{class:'pill blue'}, NF.rowCount(s)+' rows'), ' ', h('span',{class:'pill grey'}, NF.tableCount(s)+' tables'),
     ' ', h('span',{class:'pill green'},'green = new row'), ' ', h('span',{class:'pill amber'},'amber = link to existing'));
@@ -286,7 +298,7 @@ NF.showRows=function(s){ NF.modal('Rows this will write to Synapse', NF.rowsPrev
 
 /* ---------- per-type Details field specs (drives conditional forms everywhere) ----------
    type: text | textarea | select | chips ; vocab = key in NF.vocab, or opts:[...] inline. */
-NF.schema = {
+const NF_SCHEMA_BUILTIN = {
  'Animal Model':[
    {key:'backgroundStrain',label:'Background strain'},
    {key:'backgroundSubstrain',label:'Background substrain'},
@@ -372,6 +384,40 @@ NF.schema = {
    {key:'validatedLanguages',label:'Validated languages',type:'chips',opts:['English','Spanish','French','German','Mandarin']},
  ],
 };
+NF.schema = D.schema || NF_SCHEMA_BUILTIN;
+
+/* child sub-grids for the denormalized grid (b1) — dataset-preferring, NF built-in fallback */
+NF.CHILD_SCHEMA = D.childSchema || {
+  mutations:{ label:'Mutations → MutationDetails', noun:'mutation', table:'Mutation', cols:[
+    {key:'gene',label:'Affected gene',type:'text',ph:'Nf1'},
+    {key:'mutationType',label:'Mutation type',type:'chips',ph:'comma-separated'},
+    {key:'alleleType',label:'Allele type',type:'chips',ph:'comma-separated'},
+    {key:'proteinVariation',label:'Protein variation',type:'text',ph:'p.…'} ]},
+  observations:{ label:'Observations', noun:'observation', table:'Observation', cols:[
+    {key:'text',label:'Observation',type:'text',ph:'Phenotype note…'},
+    {key:'type',label:'Type',type:'chips',ph:'comma-separated'},
+    {key:'phase',label:'Phase',type:'select',vocab:'observationPhase'},
+    {key:'submitter',label:'Submitter',type:'text'} ]},
+  vendors:{ label:'VendorItem → Vendor', noun:'vendor', table:'Vendor', cols:[
+    {key:'vendor',label:'Vendor',type:'poolselect',pool:'vendors'},
+    {key:'catalogNumber',label:'Catalog #',type:'text'},
+    {key:'url',label:'URL',type:'text',ph:'https://…'} ]},
+};
+/* the two generic detail columns in the grid (b1) */
+NF.GRID_DETAILS = D.gridDetails || {
+  header1:'Background / Category / Antigen', header2:'Manifestation / Host',
+  keys:{
+    'Animal Model':['backgroundStrain','animalModelOfManifestation'],
+    'Cell Line':['cellLineCategory','cellLineManifestation'],
+    'Antibody':['targetAntigen','hostOrganism'],
+    'Genetic Reagent':['insertName','vectorType'],
+    'Biobank':['biobankName','specimenType'],
+    'Patient-Derived Model':['modelSystemType','tumorType'],
+    'Organoid Protocol':['organoidType','derivationSource'],
+    'Computational Tool':['softwareName','softwareType'],
+    'Clinical Assessment Tool':['assessmentName','assessmentType'],
+  }
+};
 NF.fieldOptions=f=>f.opts||(f.vocab?(NF.vocab[f.vocab]||[]):[]);
 /* render one detail field into a control bound to target object */
 NF.detailControl=function(f,target){
@@ -426,17 +472,17 @@ const POPUP_CSS = `
 NF.taskBrief = function(opts){
   opts=opts||{};
   if(!NF.$('#nf-task-css')){ const st=document.createElement('style'); st.id='nf-task-css'; st.textContent=TASK_STYLE; document.head.appendChild(st); }
-  const TASKS={
-    mouse:{label:'Mouse model', ex:D.examples.animalModel},
-    cell:{label:'Cell line', ex:D.examples.cellLine},
-    ab:{label:'Antibody', ex:D.examples.antibody},
-  };
+  const TASKS = D.taskTasks
+    ? Object.fromEntries(Object.entries(D.taskTasks).map(([k,v])=>[k,{label:v.label, ex:D.examples[v.exKey]}]))
+    : { mouse:{label:'Mouse model', ex:D.examples.animalModel},
+        cell:{label:'Cell line', ex:D.examples.cellLine},
+        ab:{label:'Antibody', ex:D.examples.antibody} };
   const intro = opts.mode==='edit'
     ? 'This method is for correcting existing records — they are pre-loaded on purpose. Work the flagged / incomplete records and fix them, using the source of truth below.'
     : 'Enter this tool by hand in the demo — read the source below and work out what maps where. Keep this window open beside the demo; don\'t use any auto-fill. The point is to feel how easy or slow the entry is.';
   // Free-text source material — the tester must READ it and decide what maps where.
   // Deliberately NOT pre-structured into fields; that would make it a copy-paste exercise.
-  const PROSE={
+  const PROSE = D.taskProse || {
    mouse:[
      {lbl:'Originating paper — methods excerpt',
       html:'We describe a genetically engineered mouse model, <strong>NF1flox4/Arg681*;Dhh-Cre</strong>, maintained on a <strong>C57BL/6</strong> background (substrain <strong>C57BL/6J</strong>). The line carries a humanized, hypomorphic <em>Nf1</em> allele bearing the nonsense point mutation <strong>p.Arg681*</strong>, crossed to a <strong>Dhh-Cre</strong> driver in which Cre recombinase is expressed from an inserted transgene. The model recapitulates neurofibromatosis type&nbsp;1 with a focus on metabolic-function phenotypes. Live animals were not deposited to a public repository at the time of publication.'},
@@ -474,7 +520,7 @@ NF.taskBrief = function(opts){
     win.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Tool to enter</title>'+
       '<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">'+
       '<style>'+POPUP_CSS+'</style></head><body>'+
-      '<div class="hd">📋 '+(opts.mode==='edit'?'Your correction task':'Tool to enter')+'</div>'+
+      '<div class="hd">📋 '+(opts.mode==='edit'?'Your correction task':(NF.isCars?'Vehicle to enter':'Tool to enter'))+'</div>'+
       '<div class="wrap"><p class="intro">'+intro+'</p><div class="ts-pick" id="pick"></div><div id="mount"></div></div>'+
       '</body></html>');
     win.document.close();
@@ -484,7 +530,7 @@ NF.taskBrief = function(opts){
     mountTool(opts.default||'mouse');
     win.focus();
   }
-  const btn=h('button',{id:'nf-task-open',onclick:openWin}, '📋 '+(opts.mode==='edit'?'Your task':'Tool to enter'), h('span',{style:'opacity:.65;font-weight:500'},'↗'));
+  const btn=h('button',{id:'nf-task-open',onclick:openWin}, '📋 '+(opts.mode==='edit'?'Your task':(NF.isCars?'Vehicle to enter':'Tool to enter')), h('span',{style:'opacity:.65;font-weight:500'},'↗'));
   document.body.appendChild(btn);
 };
 })();

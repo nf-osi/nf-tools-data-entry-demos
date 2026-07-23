@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B5 · AI Batch Extraction & Triage — NF Data Entry</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<style>
+ .qcard{border-left:4px solid var(--line);margin-bottom:14px;transition:border-color .2s}
+ .conf-track{height:6px;width:70px;border-radius:4px;background:var(--line2);overflow:hidden;display:inline-block;vertical-align:middle}
+ .conf-track>i{display:block;height:100%;border-radius:4px}
+ .srcline{font-size:12.5px;color:var(--mute);margin:6px 0 10px;display:flex;align-items:center;gap:6px}
+ .dsum{font-family:'DM Mono',monospace;font-size:12px;color:var(--slate2);background:var(--panel2);border:1px solid var(--line2);border-radius:7px;padding:8px 10px;margin-bottom:10px;line-height:1.6}
+ .amber-btn{background:var(--amber)!important;border-color:var(--amber)!important;color:#fff!important}
+ .amber-btn:hover{background:var(--amber-ink)!important;border-color:var(--amber-ink)!important}
+</style>
+</head>
+<body>
+<script src="data.js"></script>
+<script src="shared.js"></script>
+<div class="wrap" style="padding-top:26px;padding-bottom:30px">
+  <div class="between" style="margin-bottom:16px">
+    <div>
+      <div class="eyebrow amber">Track B · Batch / multi-tool · Concept B5</div>
+      <h1 style="font-size:30px;margin:4px 0 0">AI Batch Extraction &amp; Triage</h1>
+      <p class="slate" style="margin:6px 0 0;max-width:680px">Point the extractor at a stack of papers, a lab website, or a vendor catalog. AI proposes a whole queue of tools at once; you work an approval queue — Accept, quick-Edit, Merge a likely duplicate, or Reject — and commit the survivors to the catalog in one pass.</p>
+    </div>
+    <button class="btn" id="loadEx">Load worked example</button>
+  </div>
+  <div id="app"></div>
+</div>
+<script>
+const {h,vocab}=NF;
+
+/* ---------- synthesized "existing catalog" (for duplicate detection) ---------- */
+const EXISTING=[
+  {id:'CL-0142', name:'ipNF95.11c (hTERT-immortalized)', type:'Cell Line',      note:'Wallace lab · NF1 Schwann cell · used by 2 tools'},
+  {id:'AB-0311', name:'Anti-Neurofibromin (rabbit pAb, A300-140A)', type:'Antibody', note:'Bethyl · IP / WB · used by 18 tools'},
+  {id:'CL-0207', name:'sNF96.2', type:'Cell Line',                              note:'MPNST · ATCC CRL-2884 · used by 6 tools'},
+  {id:'AM-0056', name:'Nf1flox/flox;DhhCre', type:'Animal Model',               note:'Kesterson lab · PNF model · used by 3 tools'},
+  {id:'GR-0022', name:'lentiCRISPRv2-sgNF1', type:'Genetic Reagent',            note:'Addgene backbone · used by 4 tools'},
+];
+
+/* ---------- synthesized proposal variants (vary names / genes / types via vocab) ---------- */
+const SYNTH={
+  gr:{name:'lentiCRISPRv2-sgNF1 (clone 3)', type:'Genetic Reagent',
+    description:'Lentiviral CRISPR/Cas9 vector targeting human NF1 exon 3; puromycin selectable.',
+    details:{insertName:'sgNF1-ex3', vectorType:['Lentivirus'], vectorBackbone:'lentiCRISPRv2', promoter:'U6', selectableMarker:'Puromycin', bacterialResistance:'Ampicillin'},
+    mutations:[{gene:'NF1', mutationType:['Loss-of-function'], alleleType:['Knockdown'], proteinVariation:''}],
+    development:[{investigator:{name:'Thomas De Raedt',institution:"Department of Pediatrics, Children's Hospital Philadelphia",orcid:'0000-0002-7492-851X'}, publication:null, funder:"Children's Tumor Foundation"}],
+    observations:[
+      {text:'Knockout of NF1 with this construct elevates RAS-GTP and phospho-ERK in Schwann cells.',type:['Signaling pathway'],phase:null},
+      {text:'Puromycin selection yields >90% editing efficiency at 72h in patient MPNST lines.',type:['Experimental usage'],phase:null}],
+    vendorItems:[{vendor:'Addgene', catalogNumber:'52961', url:'https://www.addgene.org/52961/'}]},
+  cl:{name:'sNF96.2', type:'Cell Line', rrid:'rrid:CVCL_M368',
+    description:'Immortalized malignant peripheral nerve sheath tumor cell line from an NF1 patient.',
+    details:{cellLineCategory:'Spontaneously immortalized cell line', organ:'Peripheral nerve', tissue:'Malignant peripheral nerve sheath tumor',
+      cellLineManifestation:['Malignant Peripheral Nerve Sheath Tumor'], cellLineGeneticDisorder:['Neurofibromatosis type 1']},
+    donor:{species:['Homo sapiens'], sex:'Female', age:'33'},
+    mutations:[
+      {gene:'NF1', mutationType:['Intragenic deletion'], alleleType:['Null/knockout'], proteinVariation:''},
+      {gene:'TP53', mutationType:['Loss of heterozygosity (unspecified mechanism)'], alleleType:['Null/knockout'], proteinVariation:''}],
+    development:[{investigator:{name:'Angela C. Hirbe',institution:'Division of Oncology, Washington University School of Medicine',orcid:'0000-0003-1719-0771'},
+      publication:{title:'Molecular characterization of permanent MPNST cell lines', doi:null, pmid:'PMID:19414372'}, funder:'National Cancer Institute'}],
+    observations:[
+      {text:'sNF96.2 forms xenograft tumors in nude mice within 4 weeks of injection.',type:['Tumor Growth'],phase:null},
+      {text:'Sensitive to MEK inhibition (selumetinib) in vitro.',type:['Drug response'],phase:null},
+      {text:'STR profile matches the ATCC reference; authenticated on receipt.',type:['Cell line identity'],phase:null}],
+    vendorItems:[{vendor:'ATCC', catalogNumber:'CRL-2884', url:'https://www.atcc.org/products/crl-2884'}]},
+  am:{name:'Nf1fl/fl;Postn-Cre', type:'Animal Model',
+    description:'Conditional Nf1 knockout driven by Postn-Cre in the tumor microenvironment; develops plexiform neurofibromas.',
+    details:{backgroundStrain:'C57BL/6', strainNomenclature:'Nf1tm1Par/Postn-Cre', affectedGeneSymbol:'Nf1', animalState:'live',
+      animalModelOfManifestation:['Plexiform Neurofibroma'], animalModelGeneticDisorder:['Neurofibromatosis type 1']},
+    donor:{species:['Mus musculus']},
+    mutations:[
+      {gene:'Nf1', mutationType:['Conditional knockout'], alleleType:['Conditional knockout'], proteinVariation:''},
+      {gene:'Postn', mutationType:['Insertion'], alleleType:['Recombinase'], proteinVariation:''}],
+    development:[{investigator:{name:'David Gutmann',institution:'Washington University in St. Louis',orcid:'0000-0002-3127-5045'}, publication:null, funder:'Gilbert Family Foundation'}],
+    observations:[
+      {text:'Mice develop plexiform neurofibromas along the sciatic nerve by 6 months of age.',type:['Tumor Growth'],phase:'postnatal'},
+      {text:'Periostin-lineage cells contribute to the neurofibroma microenvironment.',type:['Genetics'],phase:'postnatal'}]},
+};
+
+/* ---------- state -> normalized record builders ---------- */
+function stateFromExample(ex){
+  const S=NF.blankState(ex.resourceType);
+  S.resource={resourceName:ex.resourceName,resourceType:ex.resourceType,rrid:ex.rrid||'',synonyms:ex.synonyms||[],description:ex.description||'',usageRequirements:ex.usageRequirements||[],howToAcquire:ex.howToAcquire||''};
+  S.details=Object.assign({},ex.details);
+  S.donor=ex.donor&&Object.keys(ex.donor).length?Object.assign({species:[],sex:'',age:''},ex.donor):null;
+  S.mutations=(ex.mutations||[]).map(m=>Object.assign({},m));
+  S.development=(ex.development||[]).map(d=>({investigator:d.investigator?Object.assign({},d.investigator):null,publication:d.publication,funder:d.funder}));
+  S.observations=(ex.observations||[]).map(o=>Object.assign({},o));
+  S.vendorItems=(ex.vendorItems||[]).map(v=>Object.assign({},v));
+  S.applications=(ex.applications||[]).slice();
+  return S;
+}
+function synthState(o){
+  const S=NF.blankState(o.type);
+  S.resource={resourceName:o.name,resourceType:o.type,rrid:o.rrid||'',synonyms:[],description:o.description||'',usageRequirements:[],howToAcquire:''};
+  S.details=Object.assign({},o.details||{});
+  S.donor=o.donor?Object.assign({},o.donor):null;
+  S.mutations=(o.mutations||[]).map(m=>Object.assign({},m));
+  S.development=(o.development||[]).map(d=>Object.assign({},d));
+  S.observations=(o.observations||[]).map(x=>Object.assign({},x));
+  S.vendorItems=(o.vendorItems||[]).map(v=>Object.assign({},v));
+  S.applications=(o.applications||[]).slice();
+  return S;
+}
+function buildProposals(){
+  const ex=NF.data.examples;
+  const raw=[
+    {conf:95, source:'Paper · Deng et al. · PMID:27482814',       dup:null,        state:stateFromExample(ex.animalModel)},
+    {conf:89, source:'Paper · Li et al. · PMID:27617404',         dup:EXISTING[0], state:stateFromExample(ex.cellLine)},
+    {conf:97, source:'Vendor catalog · Bethyl · A300-140A',       dup:EXISTING[1], state:stateFromExample(ex.antibody)},
+    {conf:84, source:'Vendor catalog · Addgene · #52961',         dup:EXISTING[4], state:synthState(SYNTH.gr)},
+    {conf:92, source:'Paper · Miller et al. · PMID:19414372',     dup:EXISTING[2], state:synthState(SYNTH.cl)},
+    {conf:73, source:'Lab website · gutmannlab.wustl.edu',        dup:null,        state:synthState(SYNTH.am)},
+  ];
+  return raw.map((p,i)=>Object.assign({id:'p'+i, status:'pending', expanded:false, mergedInto:null}, p));
+}
+
+/* ---------- runtime state ---------- */
+let phase='idle';       // idle | running | done
+let sourceTab='papers';
+let proposals=[];
+const app=document.getElementById('app');
+
+const PLACEHOLDER={
+  papers:'Kesterson RA, et al. Mice with missense and nonsense NF1 mutations… DMM 2016. PMID:27482814\nLi H, et al. Immortalization of human normal and NF1 neurofibroma Schwann cells. Lab Invest 2016. PMID:27617404\nMiller SJ, et al. Molecular characterization of permanent MPNST cell lines. PMID:19414372',
+  url:'https://gutmannlab.wustl.edu/mouse-models',
+  catalog:'https://www.bethyl.com/  ·  https://www.addgene.org/  ·  https://www.atcc.org/'
+};
+
+/* ---------- helpers ---------- */
+const BORDER={pending:'var(--line)',accepted:'var(--green)',merged:'var(--amber)',rejected:'var(--red)'};
+const STATUS={pending:['blue','Pending'],accepted:['green','Accepted ✓'],merged:['amber','Merged ⇄'],rejected:['red','Rejected ✗']};
+function statusPill(s){ const [c,l]=STATUS[s]; return h('span',{class:'pill '+c}, l); }
+function confPill(c){
+  const col=c>=90?'var(--green)':c>=80?'var(--blue)':'var(--amber)';
+  return h('span',{class:'flex',style:'gap:7px'},
+    h('span',{class:'conf-track'}, h('i',{style:'width:'+c+'%;background:'+col})),
+    h('span',{style:'font-size:12px;font-weight:600;color:'+col}, c+'%'));
+}
+function invMatch(name){ return NF.data.investigators.find(i=>i.name===name); }
+function by(s){ return proposals.filter(p=>p.status===s).length; }
+function detailSummary(s){
+  return Object.entries(s.details||{})
+    .filter(([k,v])=>v&&(!Array.isArray(v)||v.length))
+    .slice(0,3)
+    .map(([k,v])=>k+': '+(Array.isArray(v)?v.join(', '):v))
+    .join('   ·   ');
+}
+
+/* ---------- render ---------- */
+function render(){
+  app.innerHTML='';
+  const title = phase==='running' ? 'Extracting tools…' : phase==='done' ? 'Triage queue — '+proposals.length+' proposed' : 'AI batch extraction';
+  const frame=h('div',{class:'frame'},
+    h('div',{class:'frame-bar'}, h('i',{class:'r'}),h('i',{class:'y'}),h('i',{class:'g'}),
+      h('span',{class:'frame-title'}, 'Curator backlog blitz — '+title),
+      h('span',{class:'right'}, h('span',{class:'dotpulse'}),'🤖 AI extraction · beta')),
+    h('div',{style:'padding:20px 22px'},
+      sourceBar(),
+      phase==='running'?progressPanel():null,
+      phase==='done'?triage():null));
+  app.appendChild(frame);
+}
+
+function sourceBar(){
+  const box=h('div',{class:'sec'}, h('span',{class:'sec-tag'},'Source'));
+  const tabs=h('div',{class:'flex',style:'gap:8px;margin-bottom:12px;flex-wrap:wrap'});
+  [['papers','📄 Paste papers'],['url','🌐 Lab website URL'],['catalog','🏷 Vendor catalog']].forEach(([k,l])=>{
+    tabs.appendChild(h('button',{class:'btn sm'+(sourceTab===k?' primary':''),onclick:()=>{sourceTab=k;render();}}, l));
+  });
+  box.appendChild(tabs);
+  let ctrl;
+  if(sourceTab==='papers') ctrl=h('textarea',{class:'input',rows:4,placeholder:'Paste citations, abstracts, or PMIDs…'}, PLACEHOLDER.papers);
+  else ctrl=h('input',{class:'input',value:PLACEHOLDER[sourceTab],placeholder:sourceTab==='url'?'https://…':'vendor catalog URL(s)…'});
+  box.appendChild(NF.field(sourceTab==='papers'?'Papers / citations':sourceTab==='url'?'Lab website':'Vendor catalog', ctrl,
+    'the extractor reads this and proposes a queue of tools'));
+  box.appendChild(h('div',{class:'flex',style:'gap:10px'},
+    h('button',{class:'btn primary',onclick:startRun}, phase==='done'?'⚡ Re-run extraction':'⚡ Run extraction'),
+    phase==='done'?h('span',{class:'note'},'Adjust the source and re-run to regenerate the queue.'):null));
+  return box;
+}
+
+function progressPanel(){
+  const box=h('div',{class:'card',style:'margin-top:16px;text-align:center;padding:34px 24px'});
+  box.appendChild(h('div',{class:'flex',style:'justify-content:center;gap:9px;margin-bottom:14px'},
+    h('span',{class:'dotpulse'}), h('strong',{id:'extract-msg',style:'font-size:15px'},'Parsing 3 sources…')));
+  box.appendChild(h('div',{class:'meter',style:'max-width:420px;margin:0 auto'}, h('i',{id:'extract-bar',style:'width:22%'})));
+  box.appendChild(h('div',{class:'note',style:'margin-top:12px'},'Extracting resources, mutations, observations & provenance — then matching against the catalog.'));
+  return box;
+}
+
+function triage(){
+  const wrap=h('div',{style:'margin-top:16px'});
+  const total=proposals.length, acc=by('accepted'), mer=by('merged'), rej=by('rejected'), pen=by('pending');
+  const doneN=acc+mer+rej, pct=Math.round(100*doneN/total);
+
+  const bar=h('div',{class:'card',style:'margin-bottom:16px'});
+  bar.appendChild(h('div',{class:'between',style:'margin-bottom:10px;flex-wrap:wrap;gap:8px'},
+    h('div',{class:'flex',style:'flex-wrap:wrap;gap:6px'},
+      h('span',{class:'pill grey'}, total+' proposed'),
+      h('span',{class:'pill green'}, acc+' accepted'),
+      h('span',{class:'pill amber'}, mer+' merged'),
+      h('span',{class:'pill red'}, rej+' rejected'),
+      h('span',{class:'pill blue'}, pen+' pending')),
+    h('span',{class:'note'}, pct+'% triaged')));
+  bar.appendChild(h('div',{class:'meter'}, h('i',{style:'width:'+pct+'%'})));
+  bar.appendChild(h('div',{class:'flex',style:'gap:10px;margin-top:14px;flex-wrap:wrap'},
+    h('button',{class:'btn sm',onclick:acceptHighConf},'✓ Accept all high-confidence (≥90%)'),
+    h('span',{style:'flex:1'}),
+    h('button',{class:'btn green',disabled:acc?null:'disabled',onclick:commit}, 'Commit '+acc+' accepted → catalog')));
+  wrap.appendChild(bar);
+
+  proposals.forEach(p=>wrap.appendChild(card(p)));
+  return wrap;
+}
+
+function card(p){
+  const s=p.state;
+  const inv=s.development[0]&&s.development[0].investigator;
+  const match=inv?invMatch(inv.name):null;
+  const el=h('div',{class:'card qcard',style:'border-left-color:'+BORDER[p.status]});
+
+  el.appendChild(h('div',{class:'between',style:'flex-wrap:wrap;gap:8px'},
+    h('div',{class:'flex',style:'flex-wrap:wrap;gap:8px'},
+      h('strong',{style:'font-size:16px'}, s.resource.resourceName),
+      h('span',{class:'pill blue'}, s.resource.resourceType),
+      confPill(p.conf)),
+    statusPill(p.status)));
+
+  el.appendChild(h('div',{class:'srcline'}, '↳ Extracted from ', h('span',{class:'slate'}, p.source)));
+
+  const ds=detailSummary(s);
+  if(ds) el.appendChild(h('div',{class:'dsum'}, ds));
+
+  const pills=h('div',{class:'flex',style:'flex-wrap:wrap;gap:8px;margin-bottom:12px'});
+  if(s.mutations.length) pills.appendChild(h('span',{class:'pill grey'}, s.mutations.length+' mutation'+(s.mutations.length>1?'s':'')));
+  if(s.observations.length) pills.appendChild(h('span',{class:'pill grey'}, s.observations.length+' observation'+(s.observations.length>1?'s':'')));
+  if(s.donor&&s.donor.species&&s.donor.species.length) pills.appendChild(h('span',{class:'pill grey'}, s.donor.species.join(', ')));
+  if(s.vendorItems.length) pills.appendChild(h('span',{class:'pill grey'}, s.vendorItems[0].vendor+' · '+s.vendorItems[0].catalogNumber));
+  if(s.applications.length) pills.appendChild(h('span',{class:'pill grey'}, s.applications.length+' application'+(s.applications.length>1?'s':'')));
+  pills.appendChild(h('span',{class:'pill grey'}, NF.rowCount(s)+' rows · '+NF.tableCount(s)+' tables'));
+  el.appendChild(pills);
+
+  if(inv){
+    el.appendChild(h('div',{class:'linked'+(match?'':' blue'),style:'margin-bottom:12px'},
+      '🔗 ', h('strong',{}, inv.name), inv.institution?(' · '+inv.institution):'',
+      h('span',{class:'ok'}, match?('matched existing ✓ · used by '+match.uses+' tools'):'new investigator')));
+  }
+
+  if(p.expanded) el.appendChild(mergePanel(p));
+  el.appendChild(actions(p));
+  return el;
+}
+
+function actions(p){
+  const row=h('div',{class:'flex',style:'flex-wrap:wrap;gap:8px;margin-top:4px'});
+  if(p.status==='pending'){
+    row.appendChild(h('button',{class:'btn sm green',onclick:()=>{p.status='accepted';p.expanded=false;render();NF.toast('Accepted '+p.state.resource.resourceName,'✓');}},'✓ Accept'));
+    row.appendChild(h('button',{class:'btn sm',onclick:()=>openEdit(p)},'✎ Edit'));
+    row.appendChild(h('button',{class:'btn sm'+(p.dup?' amber-btn':''),onclick:()=>{p.expanded=!p.expanded;render();}}, p.dup?'⇄ Merge — dup found':'⇄ Merge with existing'));
+    row.appendChild(h('button',{class:'btn sm',onclick:()=>{p.status='rejected';p.expanded=false;render();NF.toast('Rejected '+p.state.resource.resourceName,'✗');}},'✗ Reject'));
+  } else {
+    if(p.status==='accepted'||p.status==='merged')
+      row.appendChild(h('a',{class:'btn sm ghost',onclick:()=>NF.showRows(p.state)},'see rows →'));
+    if(p.status==='merged'&&p.mergedInto)
+      row.appendChild(h('span',{class:'note'}, '→ merged into '+p.mergedInto.name+' ('+p.mergedInto.id+')'));
+    row.appendChild(h('button',{class:'btn sm ghost',onclick:()=>{p.status='pending';render();}},'↺ Re-triage'));
+  }
+  return row;
+}
+
+function mergePanel(p){
+  const box=h('div',{class:'sec',style:'border-color:var(--amber-line);background:#FFFCF5;margin:4px 0 12px'});
+  box.appendChild(h('span',{class:'sec-tag amber'},'Merge with existing'));
+  if(p.dup){
+    box.appendChild(h('div',{class:'flex',style:'gap:8px;margin-bottom:10px;flex-wrap:wrap'},
+      h('span',{class:'pill amber'},'⚠ Likely duplicate'), h('span',{class:'note'},'name + type match in the catalog')));
+    box.appendChild(h('div',{class:'linked',style:'border-color:var(--amber-line);background:var(--amber-tint);color:var(--amber-ink);margin-bottom:8px'},
+      h('strong',{}, p.dup.name), ' · '+p.dup.type,
+      h('span',{class:'ok',style:'color:var(--amber)'}, p.dup.id)));
+    box.appendChild(h('div',{class:'note',style:'margin-bottom:12px'}, p.dup.note));
+    box.appendChild(h('div',{class:'flex',style:'gap:8px;flex-wrap:wrap'},
+      h('button',{class:'btn sm amber-btn',onclick:()=>{p.status='merged';p.mergedInto=p.dup;p.expanded=false;render();NF.toast('Merged into '+p.dup.name,'⇄');}},'⇄ Confirm merge'),
+      h('button',{class:'btn sm ghost',onclick:()=>{p.expanded=false;render();}},'Keep as new')));
+  } else {
+    box.appendChild(h('div',{class:'note',style:'margin-bottom:8px'},'No strong duplicate detected. Search the catalog to merge manually:'));
+    const pool=EXISTING.filter(e=>e.type===p.state.resource.resourceType);
+    const l=NF.linker({pool:pool.length?pool:EXISTING, placeholder:'Search existing catalog…', describe:e=>e.note,
+      onPick:it=>{ if(!it._new){ p.dup=it; render(); } }});
+    box.appendChild(l.el);
+    box.appendChild(h('button',{class:'btn sm ghost',style:'margin-top:10px',onclick:()=>{p.expanded=false;render();}},'Cancel'));
+  }
+  return box;
+}
+
+function openEdit(p){
+  const s=p.state;
+  const body=h('div',{});
+  body.appendChild(NF.field('Resource name', h('input',{class:'input',value:s.resource.resourceName,oninput:e=>s.resource.resourceName=e.target.value})));
+  const g=h('div',{class:'grid2'});
+  g.appendChild(NF.field('Type', NF.select(vocab.resourceType, s.resource.resourceType, v=>{s.resource.resourceType=v;})));
+  g.appendChild(NF.field('RRID', h('input',{class:'input',placeholder:'RRID:…',value:s.resource.rrid||'',oninput:e=>s.resource.rrid=e.target.value})));
+  body.appendChild(g);
+  body.appendChild(NF.field('Description', h('textarea',{class:'input',rows:3,oninput:e=>s.resource.description=e.target.value}, s.resource.description||'')));
+  const spec=(NF.schema[s.resource.resourceType]||[]).slice(0,2);
+  if(spec.length){
+    const dg=h('div',{class:'grid2'});
+    spec.forEach(f=>dg.appendChild(NF.field(f.label, NF.detailControl(f,s.details), f.type==='chips'?'multi':null)));
+    body.appendChild(dg);
+  }
+  const closeFn=NF.modal('Edit proposed tool', body, {sub:p.conf+'% confidence'});
+  body.appendChild(h('div',{class:'flex',style:'gap:10px;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)'},
+    h('button',{class:'btn primary',onclick:()=>{closeFn();render();NF.toast('Updated '+s.resource.resourceName,'✎');}},'Save changes'),
+    h('button',{class:'btn ghost',onclick:()=>closeFn()},'Cancel')));
+}
+
+/* ---------- batch actions ---------- */
+function acceptHighConf(){
+  let n=0;
+  proposals.forEach(p=>{ if(p.status==='pending'&&p.conf>=90){ p.status='accepted'; p.expanded=false; n++; } });
+  render();
+  NF.toast(n?('Accepted '+n+' high-confidence tool'+(n>1?'s':'')):'No pending tools ≥90% confidence','✓');
+}
+function commit(){
+  const acc=proposals.filter(p=>p.status==='accepted');
+  if(!acc.length) return;
+  const rows=acc.reduce((a,p)=>a+NF.rowCount(p.state),0);
+  NF.toast('Committed '+acc.length+' tools · '+rows+' rows to catalog (demo — nothing written)','✓');
+}
+
+/* ---------- run (simulated extraction) ---------- */
+function startRun(){
+  proposals=[]; phase='running'; render();
+  const steps=['Parsing 3 sources…','Extracting resources & mutations…','Matching investigators & publications…','Scanning catalog for duplicates…'];
+  let i=0;
+  const iv=setInterval(()=>{
+    i++;
+    const msg=NF.$('#extract-msg'), bar=NF.$('#extract-bar');
+    if(msg&&steps[i]) msg.textContent=steps[i];
+    if(bar) bar.style.width=Math.min(100, Math.round((i+1)/steps.length*100))+'%';
+    if(i>=steps.length-1) clearInterval(iv);
+  },360);
+  setTimeout(()=>{
+    proposals=buildProposals(); phase='done'; render();
+    NF.toast('Extracted '+proposals.length+' proposed tools from 3 sources','🤖');
+  },1650);
+}
+
+document.getElementById('loadEx').onclick=startRun;
+
+render();
+NF.taskBrief();
+NF.top('B5'); NF.feedback('B5');
+</script>
+</body></html>

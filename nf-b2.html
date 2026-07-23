@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B2 · Import & Column Mapping — NF Data Entry</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<style>
+  /* page-specific: dropzone + step rail (built on the shared palette) */
+  .dropzone{border:2px dashed var(--blue-line);background:var(--blue-tint2);border-radius:var(--r-lg);
+    padding:42px 24px;text-align:center;transition:.15s;cursor:default}
+  .dropzone.over{border-color:var(--blue);background:var(--blue-tint)}
+  .dropzone .big{width:52px;height:52px;border-radius:14px;background:var(--blue);color:#fff;font-size:24px;
+    display:inline-flex;align-items:center;justify-content:center;margin-bottom:12px}
+  .steprail{display:flex;gap:0;padding:16px 26px;border-bottom:1px solid var(--line2);background:var(--panel2)}
+  .steprail .st{display:flex;align-items:center;gap:9px;font-size:13.5px;color:var(--mute);font-weight:600}
+  .steprail .st .n{width:24px;height:24px;border-radius:50%;border:1.5px solid #C7CFD6;display:inline-flex;
+    align-items:center;justify-content:center;font-size:12px;flex-shrink:0}
+  .steprail .st.active{color:var(--blue)} .steprail .st.active .n{background:var(--blue);border-color:var(--blue);color:#fff}
+  .steprail .st.done{color:var(--green)} .steprail .st.done .n{background:var(--green);border-color:var(--green);color:#fff}
+  .steprail .arm{flex:1;height:1.5px;background:var(--line);margin:0 12px;align-self:center;min-width:16px}
+  .maprow{display:grid;grid-template-columns:1fr 30px 1fr;gap:14px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line2)}
+  .maprow:last-child{border-bottom:none}
+  .maprow .arr{color:var(--mute);text-align:center;font-size:15px}
+  .hcell .hn{font-family:'DM Mono',monospace;font-size:13.5px;font-weight:500;color:var(--slate2)}
+  .hcell .hs{font-size:12px;color:var(--mute);margin-top:2px}
+  .resrow{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line2)}
+  .resrow:last-child{border-bottom:none}
+  .difftbl td{padding:8px 10px}
+</style>
+</head>
+<body>
+<script src="data.js"></script>
+<script src="shared.js"></script>
+<div class="wrap" style="padding-top:26px;padding-bottom:40px">
+  <div class="between" style="margin-bottom:16px">
+    <div>
+      <div class="eyebrow">Track B · Multi-tool · Concept B2</div>
+      <h1 style="font-size:30px;margin:4px 0 0">Import &amp; Column Mapping</h1>
+      <p class="slate" style="margin:6px 0 0;max-width:660px">Bring your own spreadsheet, land it safely. Drop a CSV, map its columns onto the normalized schema, resolve people / funders / vendors against what already exists, then review a full create-vs-link diff before anything is written.</p>
+    </div>
+    <button class="btn" id="loadEx">Load worked example</button>
+  </div>
+  <div id="app"></div>
+</div>
+<script>
+const {h,field,select}=NF;
+
+/* ---------- hardcoded sample spreadsheet (a lab's panel export) ---------- */
+const SAMPLE_CSV =
+`tool_name,kind,strain/category,gene,PI,institution,funder,catalog_no,vendor
+NF1flox4/Arg681*;Dhh-Cre,Animal Model,C57BL/6,Nf1,Robert A. Kesterson,University of Alabama at Birmingham,Children's Tumor Foundation,JAX-4021,Jackson Labs
+hTERT NF1 ipnNF95.11c,Cell Line,Telomerase immortalized cell line,NF1,Margaret Wallace,University of Florida,Neurofibromatosis Therapeutic Acceleration Program,CRL-3391,ATCC
+Rabbit anti-NF1 Antibody,Antibody,Polyclonal,NF1,,,,A300-140A,Bethyl
+NF1 shRNA lentivirus,Genetic Reagent,Lentivirus,NF1,Priya Menon,Rockridge Institute,Gilbert Family Foundation,pLKO-88123,Addgene`;
+
+/* ---------- DB fields a column can map onto ---------- */
+const IGNORE='— ignore —';
+const DB_FIELDS=['Resource.resourceName','Resource.resourceType','Details field','Investigator','Funder','Mutation.gene','VendorItem.catalogNumber','Vendor',IGNORE];
+const ROLE_POOL={Investigator:NF.data.investigators, Funder:NF.data.funders, Vendor:NF.data.vendors};
+
+/* ---------- state ---------- */
+let raw=null;          // {headers:[], rows:[[...]]}
+let mapping={};        // header -> DB field
+let choices={};        // 'Role::value' -> 'link' | 'new'
+let step=0;
+const STEPS=['Upload','Map columns','Resolve entities','Review diff'];
+const app=document.getElementById('app');
+
+/* ---------- CSV parse (simple split; sample has no embedded commas) ---------- */
+function parseCSV(text){
+  const lines=text.replace(/\r/g,'').split('\n').filter(l=>l.trim().length);
+  if(!lines.length) return null;
+  const headers=lines[0].split(',').map(s=>s.trim());
+  const rows=lines.slice(1).map(l=>{const c=l.split(',');return headers.map((_,i)=>(c[i]||'').trim());});
+  return {headers,rows};
+}
+function guessMap(header){
+  const t=header.toLowerCase();
+  if(t.includes('tool')||t==='name'||t.includes('resource')) return {field:'Resource.resourceName',conf:'high'};
+  if(t==='kind'||t.includes('type')) return {field:'Resource.resourceType',conf:'high'};
+  if(t.includes('gene')) return {field:'Mutation.gene',conf:'high'};
+  if(t==='pi'||t.includes('investigator')||t.includes('author')||t.includes('lab')) return {field:'Investigator',conf:'high'};
+  if(t.includes('fund')||t.includes('grant')) return {field:'Funder',conf:'high'};
+  if(t.includes('catalog')||t.includes('cat_no')||t.includes('catalog_no')||t.includes('sku')) return {field:'VendorItem.catalogNumber',conf:'high'};
+  if(t.includes('vendor')||t.includes('supplier')||t.includes('source')) return {field:'Vendor',conf:'high'};
+  if(t.includes('strain')||t.includes('category')||t.includes('clonality')) return {field:'Details field',conf:'med'};
+  return {field:IGNORE,conf:'none'};
+}
+function loadRaw(parsed){
+  raw=parsed; mapping={}; choices={};
+  raw.headers.forEach(hn=>{ mapping[hn]=guessMap(hn).field; });
+}
+
+/* ---------- entity matching (case-insensitive contains + token overlap) ---------- */
+function matchEntity(role,value){
+  const pool=ROLE_POOL[role]||[]; const v=(value||'').toLowerCase().trim();
+  if(!v) return {status:'empty',item:null};
+  let m=pool.find(p=>(p.name||'').toLowerCase()===v);
+  if(m) return {status:'match',item:m};
+  m=pool.find(p=>{const n=(p.name||'').toLowerCase(); return n.includes(v)||v.includes(n);});
+  if(m) return {status:'match',item:m};
+  const toks=v.split(/[\s.,;]+/).filter(t=>t.length>3);
+  m=pool.find(p=>{const n=(p.name||'').toLowerCase(); return toks.some(t=>n.includes(t));});
+  if(m) return {status:'dup',item:m};
+  return {status:'new',item:null};
+}
+function distinctValues(role){
+  const field=role; const idx=raw.headers.findIndex(hn=>mapping[hn]===field);
+  if(idx<0) return [];
+  const seen=new Set(), out=[];
+  raw.rows.forEach(r=>{const v=(r[idx]||'').trim(); if(v&&!seen.has(v.toLowerCase())){seen.add(v.toLowerCase());out.push(v);}});
+  return out;
+}
+function resolveChoice(role,value,res){
+  const key=role+'::'+value;
+  if(choices[key]) return choices[key];
+  return res.status==='new'?'new':'link';   // default: link when we found something
+}
+
+/* ---------- helpers to read a row by mapped field ---------- */
+function colIdx(field){ return raw.headers.findIndex(hn=>mapping[hn]===field); }
+function cellOf(row,field){ const i=colIdx(field); return i>=0?(row[i]||'').trim():''; }
+
+/* ---------- build a normalized NF state from one CSV row ---------- */
+function buildState(rowIdx){
+  const row=raw.rows[rowIdx];
+  const type=cellOf(row,'Resource.resourceType');
+  const s=NF.blankState(type);
+  s.resource.resourceName=cellOf(row,'Resource.resourceName');
+  const det=cellOf(row,'Details field');
+  if(det){ const spec=NF.schema[type]||[]; const key=spec.length?spec[0].key:'note'; s.details[key]=det; }
+  const gene=cellOf(row,'Mutation.gene');
+  if(gene) s.mutations.push({gene,mutationType:[],alleleType:[],proteinVariation:''});
+  const pi=cellOf(row,'Investigator'), funder=cellOf(row,'Funder');
+  if(pi||funder){
+    const inv=pi?{name:pi}:null;
+    if(inv){ const r=matchEntity('Investigator',pi); if(resolveChoice('Investigator',pi,r)==='new') inv._new=true; }
+    s.development.push({investigator:inv,publication:null,funder:funder||''});
+  }
+  const vendor=cellOf(row,'Vendor'), cat=cellOf(row,'VendorItem.catalogNumber');
+  if(vendor||cat) s.vendorItems.push({vendor:vendor||'',catalogNumber:cat||'',url:''});
+  return s;
+}
+
+/* ================= render ================= */
+function render(){
+  step=Math.max(0,Math.min(step,STEPS.length-1));
+  app.innerHTML='';
+  const frame=h('div',{class:'frame'},
+    h('div',{class:'frame-bar'}, h('i',{class:'r'}),h('i',{class:'y'}),h('i',{class:'g'}),
+      h('span',{class:'frame-title'},'Import tools — '+STEPS[step]),
+      h('span',{class:'right'}, h('span',{class:'dotpulse'}), raw?(raw.rows.length+' rows staged'):'no file yet')),
+    rail(),
+    h('div',{style:'padding:26px 30px'}, bodyFor()));
+  app.appendChild(frame);
+}
+function rail(){
+  const el=h('div',{class:'steprail'});
+  STEPS.forEach((label,i)=>{
+    if(i) el.appendChild(h('span',{class:'arm'}));
+    const cls='st'+(i===step?' active':i<step?' done':'');
+    const clickable=raw&&i<=Math.max(step, raw?3:0);
+    el.appendChild(h('div',{class:cls,style:clickable?'cursor:pointer':'',
+      onclick:()=>{ if(raw&&i<=step){step=i;render();} }},
+      h('span',{class:'n'}, i<step?'✓':(i+1)), label));
+  });
+  return el;
+}
+function bodyFor(){
+  if(step===0) return uploadStep();
+  if(step===1) return mapStep();
+  if(step===2) return resolveStep();
+  return reviewStep();
+}
+function heading(eyebrow,title,sub){
+  return h('div',{style:'margin-bottom:18px'},
+    h('div',{class:'eyebrow'},eyebrow),
+    h('div',{style:'font-size:20px;font-weight:700;margin:2px 0'},title),
+    sub?h('div',{class:'note'},sub):null);
+}
+
+/* ---------- step 1: upload ---------- */
+function uploadStep(){
+  const el=h('div',{});
+  el.appendChild(heading('Step 1 · Upload','Drop your spreadsheet','A CSV export from your lab is fine — one row per tool. Nothing leaves the browser.'));
+  const dz=h('div',{class:'dropzone'},
+    h('div',{class:'big'},'⬆'),
+    h('div',{style:'font-weight:600;font-size:15px'},'Drag & drop a .csv here'),
+    h('div',{class:'note',style:'margin:6px 0 16px'},'or'),
+    h('div',{class:'flex',style:'justify-content:center'},
+      h('button',{class:'btn primary',onclick:useSample},'Use sample CSV'),
+      h('label',{class:'btn'},'Browse file…',
+        h('input',{type:'file',accept:'.csv,text/csv',style:'display:none',
+          onchange:e=>{const f=e.target.files[0]; if(!f)return; const rd=new FileReader();
+            rd.onload=()=>{const p=parseCSV(rd.result); if(p){loadRaw(p);step=1;render();NF.toast('Parsed '+p.rows.length+' rows','📄');} else NF.toast('Could not parse that file','⚠');};
+            rd.readAsText(f);}}))));
+  ['dragover','dragenter'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('over');}));
+  ['dragleave','dragend'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('over');}));
+  dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('over');
+    const f=e.dataTransfer.files[0]; if(!f)return; const rd=new FileReader();
+    rd.onload=()=>{const p=parseCSV(rd.result); if(p){loadRaw(p);render();NF.toast('Parsed '+p.rows.length+' rows','📄');}};
+    rd.readAsText(f);});
+  el.appendChild(dz);
+
+  if(raw){
+    el.appendChild(h('div',{class:'eyebrow',style:'margin:22px 0 8px'},'Raw parsed preview · '+raw.rows.length+' rows × '+raw.headers.length+' columns'));
+    const wrap=h('div',{style:'overflow:auto;border:1px solid var(--line);border-radius:var(--r)'});
+    const tbl=h('table',{class:'tbl'},
+      h('thead',{}, h('tr',{}, raw.headers.map(hn=>h('th',{},hn)))),
+      h('tbody',{}, raw.rows.map(r=>h('tr',{}, r.map(c=>h('td',{style:'padding:7px 10px'}, c||h('span',{class:'muted'},'—')))))));
+    wrap.appendChild(tbl); el.appendChild(wrap);
+    el.appendChild(h('div',{style:'margin-top:20px'},
+      h('button',{class:'btn primary',onclick:()=>{step=1;render();}},'Continue to column mapping →')));
+  }
+  return el;
+}
+function useSample(){ loadRaw(parseCSV(SAMPLE_CSV)); step=1; render(); NF.toast('Loaded sample panel — 4 tools','📄'); }
+
+/* ---------- step 2: column mapping ---------- */
+function mapStep(){
+  const el=h('div',{});
+  const unmapped=raw.headers.filter(hn=>mapping[hn]===IGNORE).length;
+  el.appendChild(heading('Step 2 · Column mapping','Map each column onto the schema',
+    'We auto-guessed from the header names — confidence is shown per row. Anything left unmapped is flagged and will be skipped.'));
+  const card=h('div',{class:'card'});
+  card.appendChild(h('div',{class:'maprow',style:'font-weight:600;color:var(--slate);border-bottom:1.5px solid var(--line)'},
+    h('div',{},'CSV column'), h('div',{}), h('div',{},'Maps to database field')));
+  raw.headers.forEach(hn=>{
+    const g=guessMap(hn); const sample=(raw.rows.find(r=>(r[raw.headers.indexOf(hn)]||'').trim())||[])[raw.headers.indexOf(hn)]||'';
+    const isUnmapped=mapping[hn]===IGNORE;
+    const confPill = isUnmapped
+      ? h('span',{class:'pill amber'},'⚠ unmapped')
+      : g.conf==='high'?h('span',{class:'pill green'},'auto · high')
+      : g.conf==='med'?h('span',{class:'pill blue'},'auto · likely')
+      : h('span',{class:'pill grey'},'manual');
+    const sel=select(DB_FIELDS, mapping[hn], v=>{ mapping[hn]=v||IGNORE; render(); });
+    card.appendChild(h('div',{class:'maprow'},
+      h('div',{class:'hcell'},
+        h('div',{class:'hn'}, hn, ' ', confPill),
+        h('div',{class:'hs'}, 'e.g. ', sample?h('span',{class:'mono'},sample):h('span',{class:'muted'},'(empty)'))),
+      h('div',{class:'arr'},'→'),
+      h('div',{}, sel)));
+  });
+  el.appendChild(card);
+  if(unmapped) el.appendChild(h('div',{class:'note',style:'margin-top:10px'},
+    h('span',{class:'pill amber'},unmapped+' column'+(unmapped>1?'s':'')+' unmapped'),' — these will be ignored on import (that\'s fine for free-text like institution).'));
+  el.appendChild(h('div',{style:'display:flex;gap:12px;margin-top:22px'},
+    h('button',{class:'btn',onclick:()=>{step=0;render();}},'← Back'),
+    h('button',{class:'btn primary',onclick:()=>{step=2;render();}},'Continue to entity resolution →')));
+  return el;
+}
+
+/* ---------- step 3: entity resolution ---------- */
+function resolveStep(){
+  const el=h('div',{});
+  el.appendChild(heading('Step 3 · Resolve entities','Match people, funders & vendors to existing rows',
+    'Shared entities are linked, never duplicated. For each distinct value we searched the database; confirm or override each choice.'));
+  ['Investigator','Funder','Vendor'].forEach(role=>{
+    const vals=distinctValues(role);
+    const sec=h('div',{class:'sec',style:'margin-bottom:18px'},
+      h('span',{class:'sec-tag'}, role+' · '+ (ROLE_POOL[role].length)+' known'));
+    if(!vals.length){ sec.appendChild(h('div',{class:'note'},'No column mapped to '+role+' — nothing to resolve.')); el.appendChild(sec); return; }
+    vals.forEach(v=>{
+      const res=matchEntity(role,v); const choice=resolveChoice(role,v,res); const key=role+'::'+v;
+      const set=c=>{choices[key]=c;render();};
+      let status, matchLine;
+      if(res.status==='match'){ status=h('span',{class:'pill green'},'matched existing ✓');
+        matchLine=h('span',{class:'slate'},' → ', h('strong',{},res.item.name), res.item.institution?(' · '+res.item.institution):''); }
+      else if(res.status==='dup'){ status=h('span',{class:'pill amber'},'⚠ possible duplicate');
+        matchLine=h('span',{class:'slate'},' ~ looks like ', h('strong',{},res.item.name), h('span',{class:'dup'},'confirm')); }
+      else { status=h('span',{class:'pill blue'},'no match'); matchLine=h('span',{class:'muted'},' — not in database'); }
+      const canLink=res.status!=='new';
+      const controls=h('div',{class:'flex',style:'margin-left:auto'},
+        canLink?h('button',{class:'btn sm'+(choice==='link'?' green':''),onclick:()=>set('link')}, res.status==='dup'?'Link to match':'Link existing'):null,
+        h('button',{class:'btn sm'+(choice==='new'?' primary':''),onclick:()=>set('new')},'Create new'));
+      const token=choice==='link'&&canLink
+        ? h('div',{class:'linked',style:'margin-top:8px'},'🔗 ',h('strong',{},res.item.name),h('span',{class:'ok'},'will link'))
+        : h('div',{class:'linked blue',style:'margin-top:8px'},'✎ ',h('strong',{},v),h('span',{class:'ok'},'will create new '+role.toLowerCase()));
+      sec.appendChild(h('div',{class:'resrow',style:'flex-wrap:wrap'},
+        h('div',{style:'min-width:220px'}, h('div',{class:'mono',style:'font-size:13.5px;font-weight:500'},v), h('div',{style:'margin-top:3px'}, status, matchLine)),
+        controls,
+        h('div',{style:'width:100%'}, token)));
+    });
+    el.appendChild(sec);
+  });
+  el.appendChild(h('div',{style:'display:flex;gap:12px;margin-top:8px'},
+    h('button',{class:'btn',onclick:()=>{step=1;render();}},'← Back'),
+    h('button',{class:'btn primary',onclick:()=>{step=3;render();}},'Continue to review →')));
+  return el;
+}
+
+/* ---------- step 4: review diff ---------- */
+function importSummary(){
+  let newRows=0; const linked=new Set();
+  raw.rows.forEach((row,i)=>{
+    newRows++; // Resource
+    if(cellOf(row,'Details field')) newRows++;
+    if(cellOf(row,'Mutation.gene')) newRows++;
+    if(cellOf(row,'Vendor')||cellOf(row,'VendorItem.catalogNumber')) newRows++;
+    if(cellOf(row,'Investigator')||cellOf(row,'Funder')) newRows++; // Development row
+    [['Investigator',cellOf(row,'Investigator')],['Funder',cellOf(row,'Funder')],['Vendor',cellOf(row,'Vendor')]].forEach(([role,val])=>{
+      if(!val) return; const res=matchEntity(role,val);
+      if(res.status!=='new' && resolveChoice(role,val,res)==='link') linked.add(role+'::'+res.item.name);
+    });
+  });
+  return {tools:raw.rows.length,newRows,linked:linked.size};
+}
+function reviewStep(){
+  const el=h('div',{});
+  const sum=importSummary();
+  el.appendChild(heading('Step 4 · Review diff','What this import will write',
+    'Green rows are freshly created; amber rows link to entities that already exist. Nothing is written to Synapse in this demo.'));
+  el.appendChild(h('div',{class:'flex',style:'margin-bottom:16px;flex-wrap:wrap'},
+    h('span',{class:'pill blue'}, sum.tools+' tools'),
+    h('span',{class:'pill green'}, sum.newRows+' new rows'),
+    h('span',{class:'pill amber'}, sum.linked+' linked entities')));
+
+  const wrap=h('div',{style:'overflow:auto;border:1px solid var(--line);border-radius:var(--r)'});
+  const tb=h('tbody',{});
+  raw.rows.forEach((row,i)=>{
+    const name=cellOf(row,'Resource.resourceName')||'(unnamed)';
+    const type=cellOf(row,'Resource.resourceType')||'—';
+    tb.appendChild(h('tr',{class:'sub'}, h('td',{colspan:3,style:'padding:8px 10px;font-weight:600'},
+      'Tool '+(i+1)+' · ', h('span',{class:'mono'},name), ' ', h('span',{class:'pill grey'},type))));
+    const add=(action,table,summary)=>{
+      const green=action==='CREATE';
+      tb.appendChild(h('tr',{style:'background:'+(green?'var(--green-tint2)':'var(--amber-tint)')},
+        h('td',{class:'difftbl',style:'border-left:3px solid '+(green?'var(--green)':'var(--amber)')},
+          h('span',{class:'pill '+(green?'green':'amber')}, green?'CREATE':'LINK')),
+        h('td',{class:'difftbl mono'}, table),
+        h('td',{class:'difftbl slate'}, summary)));
+    };
+    add('CREATE','Resource', name+' · '+type);
+    const det=cellOf(row,'Details field'); if(det) add('CREATE',NF.detailTable(type), det);
+    const gene=cellOf(row,'Mutation.gene'); if(gene) add('CREATE','Mutation → MutationDetails','gene '+gene);
+    const pi=cellOf(row,'Investigator'), funder=cellOf(row,'Funder');
+    if(pi||funder) add('CREATE','Development', 'investigator '+(pi||'—')+' · funder '+(funder||'—'));
+    [['Investigator',pi],['Funder',funder],['Vendor',cellOf(row,'Vendor')]].forEach(([role,val])=>{
+      if(!val) return; const res=matchEntity(role,val); const ch=resolveChoice(role,val,res);
+      if(res.status!=='new' && ch==='link') add('LINK',role,'"'+val+'" → '+res.item.name);
+      else add('CREATE',role,'new '+role.toLowerCase()+' "'+val+'"');
+    });
+    const cat=cellOf(row,'VendorItem.catalogNumber'), ven=cellOf(row,'Vendor');
+    if(cat||ven) add('CREATE','VendorItem', (cat||'—')+(ven?(' @ '+ven):''));
+  });
+  wrap.appendChild(h('table',{class:'tbl'},
+    h('thead',{}, h('tr',{}, h('th',{style:'width:90px'},'Action'), h('th',{style:'width:230px'},'Target table'), h('th',{},'Row'))),
+    tb));
+  el.appendChild(wrap);
+
+  el.appendChild(h('div',{style:'display:flex;gap:12px;margin-top:22px;flex-wrap:wrap'},
+    h('button',{class:'btn',onclick:()=>{step=2;render();}},'← Back'),
+    h('button',{class:'btn',onclick:()=>NF.showRows(buildState(0))},'See rows for first tool'),
+    h('button',{class:'btn green',onclick:()=>NF.toast('Imported '+sum.tools+' tools · '+sum.newRows+' new rows · '+sum.linked+' links (demo — nothing written)','✓')},'✓ Commit import')));
+  return el;
+}
+
+/* ---------- intro: jump straight to mapping with sample loaded ---------- */
+document.getElementById('loadEx').onclick=()=>{
+  loadRaw(parseCSV(SAMPLE_CSV)); step=1; render();
+  NF.toast('Sample panel loaded — starting at column mapping','🧬');
+};
+
+render();
+NF.taskBrief();
+NF.top('B2'); NF.feedback('B2');
+</script>
+</body></html>

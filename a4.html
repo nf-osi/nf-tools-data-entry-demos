@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>A4 · Node-Graph Canvas — NF Data Entry</title>
+<title>A4 · Node-Graph Canvas — Vehicle Catalog</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
@@ -46,16 +46,16 @@
 </style>
 </head>
 <body>
-<script src="data.js"></script>
+<script src="data.cars.js"></script>
 <script src="shared.js"></script>
 <div class="wrap" style="padding-top:26px;padding-bottom:40px">
   <div class="between" style="margin-bottom:16px">
     <div>
-      <div class="eyebrow">Track A · Single tool · Concept A4</div>
+      <div class="eyebrow">Track A · Single vehicle · Concept A4</div>
       <h1 style="font-size:30px;margin:4px 0 0">Node-Graph Canvas</h1>
-      <p class="slate" style="margin:6px 0 0;max-width:660px">The relational model, exposed on purpose. Drop nodes from the palette, drag them around, and watch each one wire itself to the central Resource. Click a node to edit its fields in the inspector — every node is a row (or two) in a table.</p>
+      <p class="slate" style="margin:6px 0 0;max-width:660px">The relational model, exposed on purpose. Drop nodes from the palette, drag them around, and watch each one wire itself to the central Vehicle. Click a node to edit its fields in the inspector — every node is a row (or two) in a table.</p>
     </div>
-    <button class="btn" id="loadEx">Peek at a filled example</button>
+    <button class="btn" id="loadEx">Load sample vehicle</button>
   </div>
   <div id="app"></div>
 </div>
@@ -75,16 +75,19 @@ const arrRemove=(arr,o)=>{ const i=arr.indexOf(o); if(i>=0)arr.splice(i,1); };
 const countFilled=o=>Object.values(o||{}).filter(v=>Array.isArray(v)?v.length:v).length;
 
 const PAL=[
-  ['Details','Type-specific fields'],
-  ['Donor','Species · sex · age'],
-  ['Mutation','Gene → Details (1:N)'],
-  ['Development','Provenance (1:N)'],
-  ['Investigator','Link a person'],
-  ['Publication','Link a paper'],
-  ['Observation','Phenotype note (1:N)'],
-  ['VendorItem','Vendor + catalog #'],
-  ['Application','Assay uses'],
+  ['Details','Category-specific spec fields'],
+  ['Donor','Region · market · model year'],
+  ['Mutation','Package → details (1:N)'],
+  ['Development','Design & credits (1:N)'],
+  ['Investigator','Link a designer'],
+  ['Publication','Link a review'],
+  ['Observation','Owner note (1:N)'],
+  ['VendorItem','Dealership + stock #'],
+  ['Application','Use cases'],
 ];
+// display labels only — internal `kind` keys above stay unchanged
+const LABEL={Resource:'Vehicle',Details:'Specs',Donor:'Factory',Mutation:'Trim',Development:'Design credit',Investigator:'Designer',Publication:'Review',Observation:'Owner review',VendorItem:'Dealer listing',Application:'Use case'};
+const label=k=>LABEL[k]||k;
 const SINGLE={Details:1,Donor:1,Application:1};
 
 /* ---------- scaffold ---------- */
@@ -94,8 +97,8 @@ let canvas, svg, insp, rowsPill, tablesPill;
 function buildFrame(){
   const pal=h('div',{class:'pal'}, h('h4',{},'Palette'),
     PAL.map(([k,d])=>h('div',{class:'pal-item',onclick:()=>paletteAdd(k)},
-      h('span',{class:'pn'},k), h('span',{class:'pd'},d))),
-    h('div',{class:'note',style:'margin-top:8px'},'Click to add. Every node links to the Resource hub.'));
+      h('span',{class:'pn'},label(k)), h('span',{class:'pd'},d))),
+    h('div',{class:'note',style:'margin-top:8px'},'Click to add. Every node links to the Vehicle hub.'));
   canvas=h('div',{class:'canvas',onclick:e=>{ if(e.target===canvas) selectNode(null); }});
   svg=document.createElementNS(SVGNS,'svg'); canvas.appendChild(svg);
   insp=h('div',{class:'insp'});
@@ -110,7 +113,7 @@ function buildFrame(){
     h('button',{class:'btn sm green',onclick:()=>NF.toast('Saved '+NF.rowCount(S)+' rows across '+NF.tableCount(S)+' tables (demo — nothing written)','✓')},'✓ Save'));
   const frame=h('div',{class:'frame'},
     h('div',{class:'frame-bar'}, h('i',{class:'r'}),h('i',{class:'y'}),h('i',{class:'g'}),
-      h('span',{class:'frame-title'},'Tool graph — direct manipulation'),
+      h('span',{class:'frame-title'},'Vehicle graph — direct manipulation'),
       h('span',{class:'right'}, h('span',{class:'dotpulse'}),'Draft autosaved')),
     toolbar,
     h('div',{class:'cv-grid'}, pal, canvas, insp));
@@ -133,7 +136,7 @@ function makeNode(kind,ref,parentId,pos){
   const title=h('div',{class:'cn-title'}), sub=h('div',{class:'cn-sub'});
   n._title=title; n._sub=sub;
   const el=h('div',{class:'cnode '+kind.toLowerCase()+(kind==='Resource'?' resource':'')},
-    h('div',{class:'cn-h'}, h('span',{class:'cn-kind'},kind),
+    h('div',{class:'cn-h'}, h('span',{class:'cn-kind'},label(kind)),
       kind!=='Resource'?h('span',{class:'cn-x',title:'Remove node',onclick:e=>{e.stopPropagation();removeNode(n);}},'×'):null),
     title, sub);
   el.style.left=n.x+'px'; el.style.top=n.y+'px';
@@ -158,7 +161,7 @@ function makeDraggable(n){
   });
 }
 function paletteAdd(kind){
-  if(SINGLE[kind]){ const ex=NODES.find(n=>n.kind===kind); if(ex){ NF.toast('Only one '+kind+' per resource','ⓘ'); selectNode(ex); return; } }
+  if(SINGLE[kind]){ const ex=NODES.find(n=>n.kind===kind); if(ex){ NF.toast('Only one '+label(kind)+' per vehicle','ⓘ'); selectNode(ex); return; } }
   let ref, parentId=RID;
   if(kind==='Details') ref=S.details;
   else if(kind==='Donor'){ S.donor=S.donor||{species:[],sex:'',age:''}; ref=S.donor; }
@@ -219,31 +222,31 @@ function redraw(){
 function titleOf(n){
   const r=n.ref;
   switch(n.kind){
-    case 'Resource': return S.resource.resourceName||'Untitled resource';
+    case 'Resource': return S.resource.resourceName||'Untitled vehicle';
     case 'Details': return NF.detailTable(S.resource.resourceType);
-    case 'Donor': return 'Donor';
-    case 'Mutation': return r.gene||'Mutation';
-    case 'Development': return 'Development';
-    case 'Investigator': return (r.investigator&&r.investigator.name)||'Investigator';
-    case 'Publication': return (r.publication&&r.publication.title)?trunc(r.publication.title,20):'Publication';
-    case 'Observation': return (r.type&&r.type.length)?r.type.join(', '):'Observation';
-    case 'VendorItem': return r.vendor||'VendorItem';
-    case 'Application': return 'Applications';
+    case 'Donor': return 'Factory';
+    case 'Mutation': return r.gene||'Trim';
+    case 'Development': return 'Design credit';
+    case 'Investigator': return (r.investigator&&r.investigator.name)||'Designer';
+    case 'Publication': return (r.publication&&r.publication.title)?trunc(r.publication.title,20):'Review';
+    case 'Observation': return (r.type&&r.type.length)?r.type.join(', '):'Owner review';
+    case 'VendorItem': return r.vendor||'Dealer listing';
+    case 'Application': return 'Use cases';
   }
   return n.kind;
 }
 function subOf(n){
   const r=n.ref;
   switch(n.kind){
-    case 'Resource': return S.resource.resourceType||'no type yet';
+    case 'Resource': return S.resource.resourceType||'no category yet';
     case 'Details': return countFilled(S.details)+' fields set';
     case 'Donor': return (S.donor&&(S.donor.species||[]).join(', '))||'shared entity';
     case 'Mutation': return r.proteinVariation||(r.mutationType&&r.mutationType.join(', '))||'—';
-    case 'Development': return r.funder||'provenance';
-    case 'Investigator': return (r.investigator&&r.investigator.institution)||'link a person';
-    case 'Publication': return (r.publication&&r.publication.pmid)||'link a paper';
+    case 'Development': return r.funder||'credits';
+    case 'Investigator': return (r.investigator&&r.investigator.institution)||'link a designer';
+    case 'Publication': return (r.publication&&r.publication.pmid)||'link a review';
     case 'Observation': return trunc(r.text,26)||'note';
-    case 'VendorItem': return r.catalogNumber||'catalog #';
+    case 'VendorItem': return r.catalogNumber||'stock #';
     case 'Application': return (S.applications||[]).join(', ')||'none yet';
   }
   return '';
@@ -268,14 +271,14 @@ function renderInspector(){
   if(!sel){
     insp.appendChild(h('h4',{},'Inspector'));
     insp.appendChild(h('div',{class:'itag'},'Nothing selected'));
-    insp.appendChild(h('div',{class:'note'},'Click a node on the canvas to edit its fields. Add nodes from the palette on the left, then drag them to arrange the graph. Blue lines link children to the Resource hub; green lines link Investigator / Publication under their Development.'));
+    insp.appendChild(h('div',{class:'note'},'Click a node on the canvas to edit its fields. Add nodes from the palette on the left, then drag them to arrange the graph. Blue lines link children to the Vehicle hub; green lines link Designer / Review under their Design credit.'));
     insp.appendChild(h('div',{style:'margin-top:16px'},
       h('span',{class:'pill grey'},'drag = move'),' ',h('span',{class:'pill blue'},'click = edit'),' ',h('span',{class:'pill red'},'× = remove')));
     return;
   }
   const n=sel;
   insp.appendChild(h('div',{class:'between'},
-    h('div',{}, h('h4',{},n.kind+' node'), h('div',{class:'itag'},titleOf(n))),
+    h('div',{}, h('h4',{},label(n.kind)+' node'), h('div',{class:'itag'},titleOf(n))),
     n.kind!=='Resource'?h('span',{class:'btn sm ghost',style:'color:var(--red)',onclick:()=>removeNode(n)},'Remove'):null));
   const b=insp;
   if(n.kind==='Resource') inspResource(b);
@@ -287,21 +290,21 @@ function renderInspector(){
   else if(n.kind==='Publication') b.appendChild(pubField(n));
   else if(n.kind==='Observation') inspObservation(b,n.ref);
   else if(n.kind==='VendorItem') inspVendor(b,n);
-  else if(n.kind==='Application') b.appendChild(chipsField('Applications',S,'applications',vocab.applications,'assay uses'));
+  else if(n.kind==='Application') b.appendChild(chipsField('Use cases',S,'applications',vocab.applications,'e.g. commuting, towing'));
 }
 function inspResource(b){
-  b.appendChild(txtField('Resource name',S.resource,'resourceName'));
-  b.appendChild(field('Resource type', select(vocab.resourceType,S.resource.resourceType,v=>{
+  b.appendChild(txtField('Model name',S.resource,'resourceName'));
+  b.appendChild(field('Category', select(vocab.resourceType,S.resource.resourceType,v=>{
     S.resource.resourceType=v; Object.keys(S.details).forEach(k=>delete S.details[k]); afterEdit();
-  }),'sets Details table'));
-  b.appendChild(txtField('RRID',S.resource,'rrid','RRID:…'));
-  b.appendChild(chipsField('Synonyms',S.resource,'synonyms',[],'free text'));
+  }),'sets Specs table'));
+  b.appendChild(txtField('VIN',S.resource,'rrid','VIN:…'));
+  b.appendChild(chipsField('Also known as',S.resource,'synonyms',[],'free text'));
   b.appendChild(field('Description', h('textarea',{class:'input',rows:3,value:S.resource.description,oninput:e=>{S.resource.description=e.target.value;afterEdit();}})));
 }
 function inspDetails(b){
   const t=S.resource.resourceType;
-  if(!t){ b.appendChild(h('div',{class:'note'},'Pick a Resource type first (select the Resource node) — that decides which detail fields appear here.')); return; }
-  b.appendChild(h('div',{class:'note',style:'margin-bottom:12px'},'Fields for '+NF.detailTable(t)+'. Change the type on the Resource node and this whole set changes.'));
+  if(!t){ b.appendChild(h('div',{class:'note'},'Pick a Category first (select the Vehicle node) — that decides which spec fields appear here.')); return; }
+  b.appendChild(h('div',{class:'note',style:'margin-bottom:12px'},'Fields for '+NF.detailTable(t)+'. Change the category on the Vehicle node and this whole set changes.'));
   (schema[t]||[]).forEach(f=>{
     const ctrl=detailControl(f,S.details);
     ['input','change','click','keyup'].forEach(ev=>ctrl.addEventListener(ev,afterEdit));
@@ -310,23 +313,23 @@ function inspDetails(b){
 }
 function inspDonor(b){
   const d=S.donor;
-  b.appendChild(chipsField('Species',d,'species',vocab.species));
-  b.appendChild(field('Sex', select(['Male','Female','Unknown'],d.sex,v=>{d.sex=v;afterEdit();})));
-  b.appendChild(txtField('Age',d,'age'));
+  b.appendChild(chipsField('Region',d,'species',vocab.species));
+  b.appendChild(field('Market', select(['Domestic','Export','Both'],d.sex,v=>{d.sex=v;afterEdit();})));
+  b.appendChild(txtField('Model year',d,'age'));
 }
 function inspMutation(b,m){
-  b.appendChild(txtField('Affected gene',m,'gene'));
-  b.appendChild(txtField('Protein variation',m,'proteinVariation','p.…'));
-  b.appendChild(chipsField('Mutation type',m,'mutationType',vocab.mutationType,'→ MutationDetails'));
-  b.appendChild(chipsField('Allele type',m,'alleleType',vocab.alleleType));
+  b.appendChild(txtField('Package',m,'gene'));
+  b.appendChild(txtField('Engine code',m,'proteinVariation','engine code'));
+  b.appendChild(chipsField('Options',m,'mutationType',vocab.mutationType,'→ Trim details'));
+  b.appendChild(chipsField('Drivetrain',m,'alleleType',vocab.alleleType));
 }
 function inspDevelopment(b,n){
   const d=n.ref;
-  b.appendChild(field('Funder', select(NF.data.funders.map(f=>f.name),d.funder,v=>{d.funder=v;afterEdit();}),'shared entity'));
-  b.appendChild(h('div',{class:'note',style:'margin:6px 0 10px'},'Investigator and Publication are their own nodes wired under this Development. Add them:'));
+  b.appendChild(field('Brand', select(NF.data.funders.map(f=>f.name),d.funder,v=>{d.funder=v;afterEdit();}),'shared entity'));
+  b.appendChild(h('div',{class:'note',style:'margin:6px 0 10px'},'Designer and Review are their own nodes wired under this Design credit. Add them:'));
   b.appendChild(h('div',{class:'flex'},
-    h('button',{class:'btn sm',onclick:()=>childAdd('Investigator',n)}, d.investigator?'Investigator ✓':'+ Investigator'),
-    h('button',{class:'btn sm',onclick:()=>childAdd('Publication',n)}, d.publication?'Publication ✓':'+ Publication')));
+    h('button',{class:'btn sm',onclick:()=>childAdd('Investigator',n)}, d.investigator?'Designer ✓':'+ Designer'),
+    h('button',{class:'btn sm',onclick:()=>childAdd('Publication',n)}, d.publication?'Review ✓':'+ Review')));
 }
 function childAdd(kind,devNode){
   const fld=kind==='Investigator'?'investigator':'publication';
@@ -336,15 +339,15 @@ function childAdd(kind,devNode){
   updateCounts(); redraw(); selectNode(n);
 }
 function inspObservation(b,o){
-  b.appendChild(field('Observation', h('textarea',{class:'input',rows:3,value:o.text,oninput:e=>{o.text=e.target.value;afterEdit();}})));
-  b.appendChild(chipsField('Type',o,'type',vocab.observationType));
-  b.appendChild(field('Phase', select(vocab.observationPhase,o.phase,v=>{o.phase=v;afterEdit();})));
+  b.appendChild(field('Owner review', h('textarea',{class:'input',rows:3,value:o.text,oninput:e=>{o.text=e.target.value;afterEdit();}})));
+  b.appendChild(chipsField('Aspect',o,'type',vocab.observationType));
+  b.appendChild(field('Ownership phase', select(vocab.observationPhase,o.phase,v=>{o.phase=v;afterEdit();})));
   b.appendChild(field('Reliability', select(['High','Medium','Low'],o.reliability,v=>{o.reliability=v;afterEdit();})));
 }
 function inspVendor(b,n){
   b.appendChild(vendorField(n));
-  b.appendChild(txtField('Catalog number',n.ref,'catalogNumber'));
-  b.appendChild(txtField('URL',n.ref,'url','https://…'));
+  b.appendChild(txtField('Stock #',n.ref,'catalogNumber'));
+  b.appendChild(txtField('Listing URL',n.ref,'url','https://…'));
 }
 function invField(n){
   const box=h('div',{});
@@ -353,9 +356,9 @@ function invField(n){
     if(inv){ box.appendChild(h('div',{class:'linked'},'🔗 ',h('strong',{},inv.name||'(unnamed)'), inv.institution?(' · '+inv.institution):'',
         h('span',{class:'ok'}, inv._new?'new ✎':'linked ✓'),
         h('span',{class:'btn sm ghost',style:'margin-left:6px',onclick:()=>{n.ref.investigator=null;afterEdit();paint();}},'change'))); }
-    else { const l=linker({pool:NF.data.investigators,placeholder:'Search investigator…',describe:p=>p.institution||'',
+    else { const l=linker({pool:NF.data.investigators,placeholder:'Search designer…',describe:p=>p.institution||'',
         onPick:it=>{ n.ref.investigator=it._new?{name:it.name,institution:'',orcid:'',_new:true}:{name:it.name,institution:it.institution,orcid:it.orcid}; afterEdit(); paint(); NF.toast(it._new?('Will create "'+it.name+'"'):('Linked '+it.name),'🔗'); }});
-      box.appendChild(field('Investigator',l.el,'search 60 known people')); }
+      box.appendChild(field('Designer',l.el,'search known designers')); }
   }
   paint(); return box;
 }
@@ -366,9 +369,9 @@ function pubField(n){
     if(p){ box.appendChild(h('div',{class:'linked blue'},'🔗 ',h('strong',{},trunc(p.title||'(untitled)',44)), p.pmid?(' · '+p.pmid):'',
         h('span',{class:'ok'}, p._new?'new ✎':'linked ✓'),
         h('span',{class:'btn sm ghost',style:'margin-left:6px',onclick:()=>{n.ref.publication=null;afterEdit();paint();}},'change'))); }
-    else { const l=linker({pool:NF.data.publications,placeholder:'Search title / DOI / PMID…',describe:p=>p.pmid||'',
-        onPick:it=>{ n.ref.publication=it._new?{title:it.name,_new:true}:{title:it.title,doi:it.doi,pmid:it.pmid}; afterEdit(); paint(); NF.toast(it._new?'New publication queued':'Linked publication','🔗'); }});
-      box.appendChild(field('Publication',l.el)); }
+    else { const l=linker({pool:NF.data.publications,placeholder:'Search review…',describe:p=>p.pmid||'',
+        onPick:it=>{ n.ref.publication=it._new?{title:it.name,_new:true}:{title:it.title,doi:it.doi,pmid:it.pmid}; afterEdit(); paint(); NF.toast(it._new?'New review queued':'Linked review','🔗'); }});
+      box.appendChild(field('Review',l.el)); }
   }
   paint(); return box;
 }
@@ -378,9 +381,9 @@ function vendorField(n){
     if(n.ref.vendor){ box.appendChild(h('div',{class:'linked'},'🔗 ',h('strong',{},n.ref.vendor),
         h('span',{class:'ok'},'linked ✓'),
         h('span',{class:'btn sm ghost',style:'margin-left:6px',onclick:()=>{n.ref.vendor='';afterEdit();paint();}},'change'))); }
-    else { const l=linker({pool:NF.data.vendors,placeholder:'Search vendor…',describe:p=>p.url||'',
+    else { const l=linker({pool:NF.data.vendors,placeholder:'Search dealership…',describe:p=>p.url||'',
         onPick:it=>{ n.ref.vendor=it.name; if(!it._new&&it.url&&!n.ref.url)n.ref.url=it.url; afterEdit(); paint(); NF.toast(it._new?('Will create "'+it.name+'"'):('Linked '+it.name),'🔗'); }});
-      box.appendChild(field('Vendor',l.el,'shared entity')); }
+      box.appendChild(field('Dealership',l.el,'shared entity')); }
   }
   paint(); return box;
 }
@@ -403,7 +406,7 @@ function ring(items,cx,cy,rx,ry,start,cw,ch){
 function loadExample(){
   clearAll();
   const ex=NF.data.examples.animalModel;
-  S.resource={resourceName:ex.resourceName,resourceType:'Animal Model',rrid:ex.rrid||'',synonyms:ex.synonyms||[],description:ex.description||'',usageRequirements:ex.usageRequirements||[],howToAcquire:ex.howToAcquire||''};
+  S.resource={resourceName:ex.resourceName,resourceType:ex.resourceType,rrid:ex.rrid||'',synonyms:ex.synonyms||[],description:ex.description||'',usageRequirements:ex.usageRequirements||[],howToAcquire:ex.howToAcquire||''};
   S.details=Object.assign({},ex.details);
   S.donor=Object.assign({species:[],sex:'',age:''},ex.donor);
   S.mutations=ex.mutations.map(m=>Object.assign({},m));
@@ -414,7 +417,7 @@ function loadExample(){
   ring(inner,cx,cy,Math.min(cw*0.24,190),Math.min(ch*0.26,150),-Math.PI/2,cw,ch);
   ring(S.observations.map(o=>({kind:'Observation',ref:o})),cx,cy,Math.min(cw*0.44,300),Math.min(ch*0.44,245),-Math.PI/2+0.3,cw,ch);
   refreshAll(); updateCounts(); redraw(); selectNode(null);
-  NF.toast('Loaded '+ex.resourceName+' — '+NF.rowCount(S)+' rows wired to the Resource','🧬');
+  NF.toast('Loaded '+ex.resourceName+' — '+NF.rowCount(S)+' rows wired to the Vehicle','🚗');
 }
 
 /* ---------- boot ---------- */

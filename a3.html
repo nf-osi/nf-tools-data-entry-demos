@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>A3 · AI Draft & Approve — NF Data Entry</title>
+<title>A3 · AI Draft & Approve — Vehicle Data Entry</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
@@ -31,20 +31,20 @@
 </style>
 </head>
 <body>
-<script src="data.js"></script>
+<script src="data.cars.js"></script>
 <script src="shared.js"></script>
 <div class="wrap" style="padding-top:26px;padding-bottom:30px">
   <div class="between" style="margin-bottom:16px">
     <div>
-      <div class="eyebrow">Track A · Single tool · Concept A3</div>
+      <div class="eyebrow">Track A · Single vehicle · Concept A3</div>
       <h1 style="font-size:30px;margin:4px 0 0">AI Draft &amp; Approve</h1>
-      <p class="slate" style="margin:6px 0 0;max-width:660px">Paste a DOI, PMID, RRID or a paragraph of free text. The AI drafts the whole record graph — one approvable row per element, each with a confidence score and where it came from. You approve; nothing is written until you do.</p>
+      <p class="slate" style="margin:6px 0 0;max-width:660px">Paste a window sticker, a VIN decode, a listing URL or a paragraph of free text. The AI drafts the whole record graph — one approvable row per element, each with a confidence score and where it came from. You approve; nothing is written until you do.</p>
     </div>
-    <button class="btn" id="loadEx">Load worked example</button>
+    <button class="btn" id="loadEx">Load sample vehicle</button>
   </div>
   <div class="frame">
     <div class="frame-bar"><i class="r"></i><i class="y"></i><i class="g"></i>
-      <span class="frame-title" id="ftitle">Draft a tool from a source</span>
+      <span class="frame-title" id="ftitle">Draft a vehicle from a source</span>
       <span class="right"><span class="dotpulse"></span>Draft only — not saved</span></div>
     <div class="panes">
       <div class="src-pane" id="srcPane"></div>
@@ -56,28 +56,31 @@
 const {h,field,select}=NF;
 const ex=NF.data.examples.animalModel;
 const seedDoi=ex.development[0].publication.doi;
-const seedText=seedDoi+'\n\n'+ex.description;
+const seedText='WINDOW STICKER — '+ex.resourceName+'\n'
+  +'MSRP $38,985 · VIN '+(ex.rrid||'').replace(/^VIN:/,'')+'\n\n'
+  +ex.description+'\n'
+  +'Assembled in Marysville, OH. Front-wheel drive. 2.0L Turbo I4 · 10-speed automatic. EPA 29 city / 37 hwy.';
 const matchedInv=NF.data.investigators.find(i=>i.name===ex.development[0].investigator.name)||{name:ex.development[0].investigator.name,uses:1,institution:ex.development[0].investigator.institution};
 
-const SOURCES=['DOI / PMID','RRID','Catalog URL','Free text'];
+const SOURCES=['Window sticker','VIN decode','Listing URL','Free text'];
 let activeSource=0;
 let phase='idle'; // idle | thinking | proposed
 const approved=new Set();
 
 // proposed rows drafted FROM the animalModel example
 const PROPOSED=[
-  {id:'resource',table:'Resource',title:'Resource',conf:98,src:'title',tier:'high',
-   kv:[['resourceName',ex.resourceName],['resourceType','Animal Model']]},
-  {id:'details',table:NF.detailTable('Animal Model'),title:'Details',conf:93,src:'abstract',tier:'high',
-   kv:[['backgroundStrain',ex.details.backgroundStrain],['geneticDisorder',(ex.details.animalModelGeneticDisorder||[]).join(', ')],['manifestation',(ex.details.animalModelOfManifestation||[]).join(', ')]]},
-  {id:'donor',table:'Donor · shared',title:'Donor',conf:96,src:'methods',tier:'high',
-   kv:[['species',(ex.donor.species||[]).join(', ')]]},
-  {id:'mut0',table:'Mutation → MutationDetails',title:'Mutation 1',conf:94,src:'title + abstract',tier:'high',
-   kv:[['gene',ex.mutations[0].gene],['proteinVariation',ex.mutations[0].proteinVariation],['mutationType',(ex.mutations[0].mutationType||[]).join(', ')]]},
-  {id:'mut1',table:'Mutation → MutationDetails',title:'Mutation 2',conf:86,src:'abstract',tier:'review',
-   kv:[['gene',ex.mutations[1].gene],['mutationType',(ex.mutations[1].mutationType||[]).join(', ')],['alleleType',(ex.mutations[1].alleleType||[]).join(', ')]]},
-  {id:'dev',table:'Development → Investigator / Publication',title:'Development',conf:91,src:'author list',tier:'review',match:true},
-  {id:'obs',table:'Observation',title:'Observations',conf:64,src:'results',tier:'review',warn:true},
+  {id:'resource',table:'Vehicle',title:'Vehicle',conf:98,src:'window sticker',tier:'high',
+   kv:[['model name',ex.resourceName],['category',ex.resourceType]]},
+  {id:'details',table:NF.detailTable(ex.resourceType),title:'Specs',conf:93,src:'window sticker',tier:'high',
+   kv:[['platform',ex.details.platform],['engine',ex.details.engine],['generation',ex.details.generation]]},
+  {id:'donor',table:'Factory · shared',title:'Factory',conf:96,src:'window sticker',tier:'high',
+   kv:[['region',(ex.donor.species||[]).join(', ')],['market',ex.donor.sex],['model year',ex.donor.age]]},
+  {id:'mut0',table:'Trim → Trim details',title:'Trim 1',conf:94,src:'window sticker',tier:'high',
+   kv:[['package',ex.mutations[0].gene],['engine code',ex.mutations[0].proteinVariation],['options',(ex.mutations[0].mutationType||[]).join(', ')]]},
+  {id:'mut1',table:'Trim → Trim details',title:'Trim 2',conf:86,src:'listing',tier:'review',
+   kv:[['package',ex.mutations[1].gene],['options',(ex.mutations[1].mutationType||[]).join(', ')],['drivetrain',(ex.mutations[1].alleleType||[]).join(', ')]]},
+  {id:'dev',table:'Design credit → Designer / Review',title:'Design credit',conf:91,src:'brand press kit',tier:'review',match:true},
+  {id:'obs',table:'Owner review',title:'Owner reviews',conf:64,src:'listing reviews',tier:'review',warn:true},
 ];
 
 const srcPane=document.getElementById('srcPane');
@@ -97,13 +100,13 @@ function renderSrc(){
     disabled:phase==='thinking'?'disabled':null,onclick:draft},'✨ Draft record graph'));
   srcPane.appendChild(h('div',{style:'flex:1'}));
   srcPane.appendChild(h('div',{class:'note',style:'margin-top:16px;padding-top:14px;border-top:1px solid var(--line2)'},
-    '💡 Worked example seeded: ',h('span',{class:'mono',style:'font-size:11.5px'},seedDoi)));
+    '💡 Sample vehicle seeded: ',h('span',{class:'mono',style:'font-size:11.5px'},ex.resourceName)));
 }
 
 /* ---------- thinking + draft trigger ---------- */
 function draft(){
   phase='thinking'; approved.clear(); renderSrc(); renderProp();
-  const msgs=['Reading abstract & title…','Extracting resource + biology…','Matching investigator against 60 known records…','Drafting mutation and observation rows…'];
+  const msgs=['Reading window sticker & listing…','Extracting vehicle + specs…','Matching designer against 32 known records…','Drafting trim and owner-review rows…'];
   let i=0;
   const label=propPane.querySelector('#thinkMsg');
   const tick=setInterval(()=>{ i=(i+1)%msgs.length; if(label)label.textContent=msgs[i]; },230);
@@ -123,7 +126,7 @@ function renderProp(){
   if(phase==='thinking'){
     propPane.appendChild(h('div',{class:'thinking'},
       h('div',{class:'spin'}),
-      h('div',{id:'thinkMsg',style:'font-size:14px;font-weight:600'},'Reading abstract & title…'),
+      h('div',{id:'thinkMsg',style:'font-size:14px;font-weight:600'},'Reading window sticker & listing…'),
       h('div',{class:'note'},'Drafting the record graph from your source')));
     return;
   }
@@ -160,14 +163,14 @@ function rowCard(p){
   if(p.match){
     card.appendChild(h('div',{style:'margin-top:9px'},
       h('div',{class:'linked'},'🔗 matched ',h('strong',{},matchedInv.name),
-        ' · '+(matchedInv.institution||'')+' · used by '+matchedInv.uses+' tools',
+        ' · '+(matchedInv.institution||'')+' · used by '+matchedInv.uses+' vehicles',
         h('span',{class:'ok'},'confirm link'))));
-    card.appendChild(h('div',{class:'kv'},h('span',{class:'k'},'publication: '),(ex.development[0].publication.title||'').slice(0,62)+'…'));
+    card.appendChild(h('div',{class:'kv'},h('span',{class:'k'},'review: '),(ex.development[0].publication.title||'').slice(0,62)+'…'));
   } else if(p.warn){
     card.appendChild(h('div',{class:'sec',style:'margin:9px 0 0;border-color:var(--amber-line);background:var(--amber-tint)'},
       h('span',{class:'sec-tag amber'},'⚠ incomplete'),
       h('div',{style:'font-size:13px;color:var(--amber-ink);font-weight:500'},
-        'AI found only 3 of 13 phenotype notes — add the rest by hand.'),
+        'AI found only 3 of the owner reviews — add the rest by hand.'),
       h('div',{class:'kv',style:'color:var(--amber-ink)'},'"'+ex.observations[0].text.slice(0,80)+'…"')));
   } else {
     card.appendChild(h('div',{class:'kv'}, p.kv.map(([k,v])=>h('div',{},h('span',{class:'k'},k+': '),v||'—'))));
@@ -199,8 +202,8 @@ function reviewEach(){
 
 /* build the normalized state from the example (mirrors a1.html's loader) */
 function buildState(){
-  const S=NF.blankState('Animal Model');
-  S.resource={resourceName:ex.resourceName,resourceType:'Animal Model',rrid:ex.rrid||'',synonyms:ex.synonyms||[],description:ex.description||'',usageRequirements:ex.usageRequirements||[],howToAcquire:ex.howToAcquire||''};
+  const S=NF.blankState(ex.resourceType);
+  S.resource={resourceName:ex.resourceName,resourceType:ex.resourceType,rrid:ex.rrid||'',synonyms:ex.synonyms||[],description:ex.description||'',usageRequirements:ex.usageRequirements||[],howToAcquire:ex.howToAcquire||''};
   S.details=Object.assign({},ex.details);
   S.donor=ex.donor&&Object.keys(ex.donor).length?Object.assign({species:[],sex:'',age:''},ex.donor):null;
   S.mutations=ex.mutations.map(m=>Object.assign({},m));

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>B2 · Import & Column Mapping — NF Data Entry</title>
+<title>B2 · Import & Column Mapping — Vehicle Data Entry</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
@@ -30,34 +30,34 @@
 </style>
 </head>
 <body>
-<script src="data.js"></script>
+<script src="data.cars.js"></script>
 <script src="shared.js"></script>
 <div class="wrap" style="padding-top:26px;padding-bottom:40px">
   <div class="between" style="margin-bottom:16px">
     <div>
-      <div class="eyebrow">Track B · Multi-tool · Concept B2</div>
+      <div class="eyebrow">Track B · Multi-vehicle · Concept B2</div>
       <h1 style="font-size:30px;margin:4px 0 0">Import &amp; Column Mapping</h1>
-      <p class="slate" style="margin:6px 0 0;max-width:660px">Bring your own spreadsheet, land it safely. Drop a CSV, map its columns onto the normalized schema, resolve people / funders / vendors against what already exists, then review a full create-vs-link diff before anything is written.</p>
+      <p class="slate" style="margin:6px 0 0;max-width:660px">Bring your own spreadsheet, land it safely. Drop a CSV, map its columns onto the normalized schema, resolve designers / brands / dealerships against what already exists, then review a full create-vs-link diff before anything is written.</p>
     </div>
-    <button class="btn" id="loadEx">Load worked example</button>
+    <button class="btn" id="loadEx">Load sample vehicle</button>
   </div>
   <div id="app"></div>
 </div>
 <script>
 const {h,field,select}=NF;
 
-/* ---------- hardcoded sample spreadsheet (a lab's panel export) ---------- */
+/* ---------- hardcoded sample spreadsheet (a dealer inventory export) ---------- */
 const SAMPLE_CSV =
-`tool_name,kind,strain/category,gene,PI,institution,funder,catalog_no,vendor
-NF1flox4/Arg681*;Dhh-Cre,Animal Model,C57BL/6,Nf1,Robert A. Kesterson,University of Alabama at Birmingham,Children's Tumor Foundation,JAX-4021,Jackson Labs
-hTERT NF1 ipnNF95.11c,Cell Line,Telomerase immortalized cell line,NF1,Margaret Wallace,University of Florida,Neurofibromatosis Therapeutic Acceleration Program,CRL-3391,ATCC
-Rabbit anti-NF1 Antibody,Antibody,Polyclonal,NF1,,,,A300-140A,Bethyl
-NF1 shRNA lentivirus,Genetic Reagent,Lentivirus,NF1,Priya Menon,Rockridge Institute,Gilbert Family Foundation,pLKO-88123,Addgene`;
+`model_name,category,platform,engine,designer,assembly_plant,brand,stock_no,dealership
+2024 Honda Accord Touring 2.0T,Sedan,Honda Architecture,2.0L Turbo I4,Hiroshi Tanaka,Marysville OH,Honda,HND-4021,AutoNation
+2024 Toyota RAV4 XLE AWD,SUV,TNGA-K,2.5L Dynamic Force I4,Kenji Sato,Georgetown KY,Toyota,TOY-3391,CarMax
+2024 Chevrolet Corvette Stingray,Sports Car,GM Y-body,6.2L V8,,,,CHV-140A,Carvana
+2024 Ford F-150 Lariat,Pickup Truck,Ford T3,3.5L V6 EcoBoost,James Whitfield,Dearborn MI,Ford,FRD-88123,Metro Ford`;
 
 /* ---------- DB fields a column can map onto ---------- */
 const IGNORE='— ignore —';
-const DB_FIELDS=['Resource.resourceName','Resource.resourceType','Details field','Investigator','Funder','Mutation.gene','VendorItem.catalogNumber','Vendor',IGNORE];
-const ROLE_POOL={Investigator:NF.data.investigators, Funder:NF.data.funders, Vendor:NF.data.vendors};
+const DB_FIELDS=['Vehicle.modelName','category','Details field','Designer','Brand','Trim.package','Dealer stock #','Dealership',IGNORE];
+const ROLE_POOL={Designer:NF.data.investigators, Brand:NF.data.funders, Dealership:NF.data.vendors};
 
 /* ---------- state ---------- */
 let raw=null;          // {headers:[], rows:[[...]]}
@@ -77,14 +77,14 @@ function parseCSV(text){
 }
 function guessMap(header){
   const t=header.toLowerCase();
-  if(t.includes('tool')||t==='name'||t.includes('resource')) return {field:'Resource.resourceName',conf:'high'};
-  if(t==='kind'||t.includes('type')) return {field:'Resource.resourceType',conf:'high'};
-  if(t.includes('gene')) return {field:'Mutation.gene',conf:'high'};
-  if(t==='pi'||t.includes('investigator')||t.includes('author')||t.includes('lab')) return {field:'Investigator',conf:'high'};
-  if(t.includes('fund')||t.includes('grant')) return {field:'Funder',conf:'high'};
-  if(t.includes('catalog')||t.includes('cat_no')||t.includes('catalog_no')||t.includes('sku')) return {field:'VendorItem.catalogNumber',conf:'high'};
-  if(t.includes('vendor')||t.includes('supplier')||t.includes('source')) return {field:'Vendor',conf:'high'};
-  if(t.includes('strain')||t.includes('category')||t.includes('clonality')) return {field:'Details field',conf:'med'};
+  if(t.includes('model')||t==='name'||t.includes('vehicle')) return {field:'Vehicle.modelName',conf:'high'};
+  if(t.includes('categ')||t==='kind'||t.includes('type')||t.includes('segment')) return {field:'category',conf:'high'};
+  if(t.includes('engine')||t.includes('trim')||t.includes('package')) return {field:'Trim.package',conf:'high'};
+  if(t.includes('designer')||t.includes('design')||t.includes('studio')) return {field:'Designer',conf:'high'};
+  if(t.includes('brand')||t.includes('make')||t.includes('manufacturer')) return {field:'Brand',conf:'high'};
+  if(t.includes('stock')||t.includes('sku')||t.includes('catalog')||t.includes('vin')) return {field:'Dealer stock #',conf:'high'};
+  if(t.includes('dealer')||t.includes('seller')||t.includes('lot')||t.includes('supplier')) return {field:'Dealership',conf:'high'};
+  if(t.includes('platform')||t.includes('spec')||t.includes('chassis')||t.includes('category')) return {field:'Details field',conf:'med'};
   return {field:IGNORE,conf:'none'};
 }
 function loadRaw(parsed){
@@ -125,20 +125,20 @@ function cellOf(row,field){ const i=colIdx(field); return i>=0?(row[i]||'').trim
 /* ---------- build a normalized NF state from one CSV row ---------- */
 function buildState(rowIdx){
   const row=raw.rows[rowIdx];
-  const type=cellOf(row,'Resource.resourceType');
+  const type=cellOf(row,'category');
   const s=NF.blankState(type);
-  s.resource.resourceName=cellOf(row,'Resource.resourceName');
+  s.resource.resourceName=cellOf(row,'Vehicle.modelName');
   const det=cellOf(row,'Details field');
   if(det){ const spec=NF.schema[type]||[]; const key=spec.length?spec[0].key:'note'; s.details[key]=det; }
-  const gene=cellOf(row,'Mutation.gene');
+  const gene=cellOf(row,'Trim.package');
   if(gene) s.mutations.push({gene,mutationType:[],alleleType:[],proteinVariation:''});
-  const pi=cellOf(row,'Investigator'), funder=cellOf(row,'Funder');
+  const pi=cellOf(row,'Designer'), funder=cellOf(row,'Brand');
   if(pi||funder){
     const inv=pi?{name:pi}:null;
-    if(inv){ const r=matchEntity('Investigator',pi); if(resolveChoice('Investigator',pi,r)==='new') inv._new=true; }
+    if(inv){ const r=matchEntity('Designer',pi); if(resolveChoice('Designer',pi,r)==='new') inv._new=true; }
     s.development.push({investigator:inv,publication:null,funder:funder||''});
   }
-  const vendor=cellOf(row,'Vendor'), cat=cellOf(row,'VendorItem.catalogNumber');
+  const vendor=cellOf(row,'Dealership'), cat=cellOf(row,'Dealer stock #');
   if(vendor||cat) s.vendorItems.push({vendor:vendor||'',catalogNumber:cat||'',url:''});
   return s;
 }
@@ -149,7 +149,7 @@ function render(){
   app.innerHTML='';
   const frame=h('div',{class:'frame'},
     h('div',{class:'frame-bar'}, h('i',{class:'r'}),h('i',{class:'y'}),h('i',{class:'g'}),
-      h('span',{class:'frame-title'},'Import tools — '+STEPS[step]),
+      h('span',{class:'frame-title'},'Import vehicles — '+STEPS[step]),
       h('span',{class:'right'}, h('span',{class:'dotpulse'}), raw?(raw.rows.length+' rows staged'):'no file yet')),
     rail(),
     h('div',{style:'padding:26px 30px'}, bodyFor()));
@@ -183,7 +183,7 @@ function heading(eyebrow,title,sub){
 /* ---------- step 1: upload ---------- */
 function uploadStep(){
   const el=h('div',{});
-  el.appendChild(heading('Step 1 · Upload','Drop your spreadsheet','A CSV export from your lab is fine — one row per tool. Nothing leaves the browser.'));
+  el.appendChild(heading('Step 1 · Upload','Drop your spreadsheet','A CSV export from your dealer inventory is fine — one row per vehicle. Nothing leaves the browser.'));
   const dz=h('div',{class:'dropzone'},
     h('div',{class:'big'},'⬆'),
     h('div',{style:'font-weight:600;font-size:15px'},'Drag & drop a .csv here'),
@@ -215,7 +215,7 @@ function uploadStep(){
   }
   return el;
 }
-function useSample(){ loadRaw(parseCSV(SAMPLE_CSV)); step=1; render(); NF.toast('Loaded sample panel — 4 tools','📄'); }
+function useSample(){ loadRaw(parseCSV(SAMPLE_CSV)); step=1; render(); NF.toast('Loaded sample inventory — 4 vehicles','📄'); }
 
 /* ---------- step 2: column mapping ---------- */
 function mapStep(){
@@ -225,7 +225,7 @@ function mapStep(){
     'We auto-guessed from the header names — confidence is shown per row. Anything left unmapped is flagged and will be skipped.'));
   const card=h('div',{class:'card'});
   card.appendChild(h('div',{class:'maprow',style:'font-weight:600;color:var(--slate);border-bottom:1.5px solid var(--line)'},
-    h('div',{},'CSV column'), h('div',{}), h('div',{},'Maps to database field')));
+    h('div',{},'CSV column'), h('div',{}), h('div',{},'Maps to catalog field')));
   raw.headers.forEach(hn=>{
     const g=guessMap(hn); const sample=(raw.rows.find(r=>(r[raw.headers.indexOf(hn)]||'').trim())||[])[raw.headers.indexOf(hn)]||'';
     const isUnmapped=mapping[hn]===IGNORE;
@@ -244,7 +244,7 @@ function mapStep(){
   });
   el.appendChild(card);
   if(unmapped) el.appendChild(h('div',{class:'note',style:'margin-top:10px'},
-    h('span',{class:'pill amber'},unmapped+' column'+(unmapped>1?'s':'')+' unmapped'),' — these will be ignored on import (that\'s fine for free-text like institution).'));
+    h('span',{class:'pill amber'},unmapped+' column'+(unmapped>1?'s':'')+' unmapped'),' — these will be ignored on import (that\'s fine for free-text like assembly plant).'));
   el.appendChild(h('div',{style:'display:flex;gap:12px;margin-top:22px'},
     h('button',{class:'btn',onclick:()=>{step=0;render();}},'← Back'),
     h('button',{class:'btn primary',onclick:()=>{step=2;render();}},'Continue to entity resolution →')));
@@ -254,9 +254,9 @@ function mapStep(){
 /* ---------- step 3: entity resolution ---------- */
 function resolveStep(){
   const el=h('div',{});
-  el.appendChild(heading('Step 3 · Resolve entities','Match people, funders & vendors to existing rows',
-    'Shared entities are linked, never duplicated. For each distinct value we searched the database; confirm or override each choice.'));
-  ['Investigator','Funder','Vendor'].forEach(role=>{
+  el.appendChild(heading('Step 3 · Resolve entities','Match designers, brands & dealerships to existing rows',
+    'Shared entities are linked, never duplicated. For each distinct value we searched the catalog; confirm or override each choice.'));
+  ['Designer','Brand','Dealership'].forEach(role=>{
     const vals=distinctValues(role);
     const sec=h('div',{class:'sec',style:'margin-bottom:18px'},
       h('span',{class:'sec-tag'}, role+' · '+ (ROLE_POOL[role].length)+' known'));
@@ -294,12 +294,12 @@ function resolveStep(){
 function importSummary(){
   let newRows=0; const linked=new Set();
   raw.rows.forEach((row,i)=>{
-    newRows++; // Resource
+    newRows++; // Vehicle
     if(cellOf(row,'Details field')) newRows++;
-    if(cellOf(row,'Mutation.gene')) newRows++;
-    if(cellOf(row,'Vendor')||cellOf(row,'VendorItem.catalogNumber')) newRows++;
-    if(cellOf(row,'Investigator')||cellOf(row,'Funder')) newRows++; // Development row
-    [['Investigator',cellOf(row,'Investigator')],['Funder',cellOf(row,'Funder')],['Vendor',cellOf(row,'Vendor')]].forEach(([role,val])=>{
+    if(cellOf(row,'Trim.package')) newRows++;
+    if(cellOf(row,'Dealership')||cellOf(row,'Dealer stock #')) newRows++;
+    if(cellOf(row,'Designer')||cellOf(row,'Brand')) newRows++; // Design credit row
+    [['Designer',cellOf(row,'Designer')],['Brand',cellOf(row,'Brand')],['Dealership',cellOf(row,'Dealership')]].forEach(([role,val])=>{
       if(!val) return; const res=matchEntity(role,val);
       if(res.status!=='new' && resolveChoice(role,val,res)==='link') linked.add(role+'::'+res.item.name);
     });
@@ -310,19 +310,19 @@ function reviewStep(){
   const el=h('div',{});
   const sum=importSummary();
   el.appendChild(heading('Step 4 · Review diff','What this import will write',
-    'Green rows are freshly created; amber rows link to entities that already exist. Nothing is written to Synapse in this demo.'));
+    'Green rows are freshly created; amber rows link to entities that already exist. Nothing is written to the catalog in this demo.'));
   el.appendChild(h('div',{class:'flex',style:'margin-bottom:16px;flex-wrap:wrap'},
-    h('span',{class:'pill blue'}, sum.tools+' tools'),
+    h('span',{class:'pill blue'}, sum.tools+' vehicles'),
     h('span',{class:'pill green'}, sum.newRows+' new rows'),
     h('span',{class:'pill amber'}, sum.linked+' linked entities')));
 
   const wrap=h('div',{style:'overflow:auto;border:1px solid var(--line);border-radius:var(--r)'});
   const tb=h('tbody',{});
   raw.rows.forEach((row,i)=>{
-    const name=cellOf(row,'Resource.resourceName')||'(unnamed)';
-    const type=cellOf(row,'Resource.resourceType')||'—';
+    const name=cellOf(row,'Vehicle.modelName')||'(unnamed)';
+    const type=cellOf(row,'category')||'—';
     tb.appendChild(h('tr',{class:'sub'}, h('td',{colspan:3,style:'padding:8px 10px;font-weight:600'},
-      'Tool '+(i+1)+' · ', h('span',{class:'mono'},name), ' ', h('span',{class:'pill grey'},type))));
+      'Vehicle '+(i+1)+' · ', h('span',{class:'mono'},name), ' ', h('span',{class:'pill grey'},type))));
     const add=(action,table,summary)=>{
       const green=action==='CREATE';
       tb.appendChild(h('tr',{style:'background:'+(green?'var(--green-tint2)':'var(--amber-tint)')},
@@ -331,18 +331,18 @@ function reviewStep(){
         h('td',{class:'difftbl mono'}, table),
         h('td',{class:'difftbl slate'}, summary)));
     };
-    add('CREATE','Resource', name+' · '+type);
+    add('CREATE','Vehicle', name+' · '+type);
     const det=cellOf(row,'Details field'); if(det) add('CREATE',NF.detailTable(type), det);
-    const gene=cellOf(row,'Mutation.gene'); if(gene) add('CREATE','Mutation → MutationDetails','gene '+gene);
-    const pi=cellOf(row,'Investigator'), funder=cellOf(row,'Funder');
-    if(pi||funder) add('CREATE','Development', 'investigator '+(pi||'—')+' · funder '+(funder||'—'));
-    [['Investigator',pi],['Funder',funder],['Vendor',cellOf(row,'Vendor')]].forEach(([role,val])=>{
+    const gene=cellOf(row,'Trim.package'); if(gene) add('CREATE','Trim → Trim details','engine '+gene);
+    const pi=cellOf(row,'Designer'), funder=cellOf(row,'Brand');
+    if(pi||funder) add('CREATE','Design credit', 'designer '+(pi||'—')+' · brand '+(funder||'—'));
+    [['Designer',pi],['Brand',funder],['Dealership',cellOf(row,'Dealership')]].forEach(([role,val])=>{
       if(!val) return; const res=matchEntity(role,val); const ch=resolveChoice(role,val,res);
       if(res.status!=='new' && ch==='link') add('LINK',role,'"'+val+'" → '+res.item.name);
       else add('CREATE',role,'new '+role.toLowerCase()+' "'+val+'"');
     });
-    const cat=cellOf(row,'VendorItem.catalogNumber'), ven=cellOf(row,'Vendor');
-    if(cat||ven) add('CREATE','VendorItem', (cat||'—')+(ven?(' @ '+ven):''));
+    const cat=cellOf(row,'Dealer stock #'), ven=cellOf(row,'Dealership');
+    if(cat||ven) add('CREATE','Dealer listing', (cat||'—')+(ven?(' @ '+ven):''));
   });
   wrap.appendChild(h('table',{class:'tbl'},
     h('thead',{}, h('tr',{}, h('th',{style:'width:90px'},'Action'), h('th',{style:'width:230px'},'Target table'), h('th',{},'Row'))),
@@ -351,15 +351,15 @@ function reviewStep(){
 
   el.appendChild(h('div',{style:'display:flex;gap:12px;margin-top:22px;flex-wrap:wrap'},
     h('button',{class:'btn',onclick:()=>{step=2;render();}},'← Back'),
-    h('button',{class:'btn',onclick:()=>NF.showRows(buildState(0))},'See rows for first tool'),
-    h('button',{class:'btn green',onclick:()=>NF.toast('Imported '+sum.tools+' tools · '+sum.newRows+' new rows · '+sum.linked+' links (demo — nothing written)','✓')},'✓ Commit import')));
+    h('button',{class:'btn',onclick:()=>NF.showRows(buildState(0))},'See rows for first vehicle'),
+    h('button',{class:'btn green',onclick:()=>NF.toast('Imported '+sum.tools+' vehicles · '+sum.newRows+' new rows · '+sum.linked+' links (demo — nothing written)','✓')},'✓ Commit import')));
   return el;
 }
 
 /* ---------- intro: jump straight to mapping with sample loaded ---------- */
 document.getElementById('loadEx').onclick=()=>{
   loadRaw(parseCSV(SAMPLE_CSV)); step=1; render();
-  NF.toast('Sample panel loaded — starting at column mapping','🧬');
+  NF.toast('Sample inventory loaded — starting at column mapping','🚗');
 };
 
 render();

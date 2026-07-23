@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A5 · Record Inspector — NF Data Entry</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<style>
+ .switcher{display:flex;gap:6px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:5px}
+ .switcher .seg{flex:1;padding:9px 12px;border-radius:7px;font-size:13.5px;font-weight:600;color:var(--slate);cursor:pointer;text-align:center;border:1px solid transparent;transition:.12s}
+ .switcher .seg:hover{color:var(--ink)}
+ .switcher .seg.on{background:#fff;color:var(--blue);border-color:var(--blue-line);box-shadow:var(--shadow-sm)}
+ .switcher .seg .sub{display:block;font-size:11px;font-weight:500;color:var(--mute);margin-top:2px}
+ .topbar{display:flex;align-items:center;gap:16px;padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel3);flex-wrap:wrap}
+ .topbar .cmeter{width:150px}
+ .stack{padding:18px 20px 26px}
+ .rc{background:#fff;border:1px solid var(--line);border-radius:var(--r);margin-bottom:12px;box-shadow:var(--shadow-sm);overflow:hidden}
+ .rc-h{display:flex;align-items:center;gap:13px;padding:13px 16px;cursor:pointer;user-select:none}
+ .rc-h:hover{background:var(--panel3)}
+ .rc-h .chev{color:var(--mute);font-size:12px;transition:.15s;width:12px}
+ .rc-h .chev.open{transform:rotate(90deg)}
+ .rc-h .ttl{font-size:15px;font-weight:600;white-space:nowrap}
+ .rc-h .sum{font-size:13px;color:var(--slate);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+ .rc-h .rc-meter{width:62px;flex-shrink:0}
+ .rc-b{padding:6px 16px 18px}
+ .kv{display:flex;gap:12px;padding:7px 0;font-size:14px;border-bottom:1px solid var(--line2)}
+ .kv:last-child{border-bottom:none}
+ .kv .k{width:186px;flex-shrink:0;color:var(--slate);font-weight:500;font-size:13px}
+ .kv .v{color:var(--ink);flex:1;word-break:break-word}
+ .obs-read{border-left:3px solid var(--line);padding:4px 0 4px 12px;margin-bottom:10px;font-size:13.5px;color:var(--slate2)}
+ .obs-read .om{font-size:11.5px;color:var(--mute);margin-top:3px}
+</style>
+</head>
+<body>
+<script src="data.js"></script>
+<script src="shared.js"></script>
+<div class="wrap" style="padding-top:26px;padding-bottom:30px">
+  <div class="between" style="margin-bottom:16px">
+    <div>
+      <div class="eyebrow">Track A · Single tool · Concept A5</div>
+      <h1 style="font-size:30px;margin:4px 0 0">Record Inspector</h1>
+      <p class="slate" style="margin:6px 0 0;max-width:680px">Opens on a tool that already exists. Every section is a collapsible card showing the current values read-only; click Edit to correct just that card. Touched cards get an "edited" flag so you can see your diff before saving.</p>
+    </div>
+    <button class="btn" id="loadEx">Load worked example</button>
+  </div>
+  <div class="frame">
+    <div class="frame-bar"><i class="r"></i><i class="y"></i><i class="g"></i>
+      <span class="frame-title" id="ftitle">Inspecting · record</span>
+      <span class="right"><span class="dotpulse"></span>Live record</span></div>
+    <div style="padding:16px 20px 0"><div class="switcher" id="switcher"></div></div>
+    <div class="topbar">
+      <span class="eyebrow" style="color:var(--slate)">Overall</span>
+      <div class="cmeter"><div class="meter"><i id="topfill" style="width:0%"></i></div></div>
+      <span class="note" id="topstat"></span>
+      <span style="flex:1"></span>
+      <button class="btn" onclick="NF.showRows(S)">See rows this writes</button>
+      <button class="btn green" id="saveBtn">✓ Save changes</button>
+    </div>
+    <div class="stack" id="stack"></div>
+  </div>
+</div>
+<script>
+const {h,field,select,linker,chips,detailControl,schema,vocab}=NF;
+let S=NF.blankState('');
+let curKey='cellLine';
+const EXAMPLES=[
+  {key:'animalModel',label:'Animal Model'},
+  {key:'cellLine',label:'Cell Line'},
+  {key:'antibody',label:'Antibody'},
+];
+const cardState={};      // key -> {expanded, editing}
+const editedKeys=new Set();
+const cardEls={};        // key -> DOM node
+const meterFill={};      // key -> meter <i>
+const badgeEl={};        // key -> edited pill
+
+const stack=document.getElementById('stack');
+const switcher=document.getElementById('switcher');
+const topfill=document.getElementById('topfill');
+const topstat=document.getElementById('topstat');
+
+/* ---------- loader (mirrors a1/a2) ---------- */
+function loadExample(k){
+  const ex=NF.data.examples[k]; const t=ex.resourceType;
+  S=NF.blankState(t);
+  S.resource={resourceName:ex.resourceName,resourceType:t,rrid:ex.rrid||'',synonyms:(ex.synonyms||[]).slice(),description:ex.description||'',usageRequirements:(ex.usageRequirements||[]).slice(),howToAcquire:ex.howToAcquire||''};
+  S.details=Object.assign({},ex.details);
+  S.donor=ex.donor&&Object.keys(ex.donor).length?Object.assign({species:[],sex:'',age:''},ex.donor):null;
+  S.mutations=(ex.mutations||[]).map(m=>Object.assign({},m));
+  S.development=(ex.development||[]).map(d=>({investigator:d.investigator?Object.assign({},d.investigator):null,publication:d.publication?Object.assign({},d.publication):null,funder:d.funder||''}));
+  S.observations=(ex.observations||[]).map(o=>Object.assign({},o));
+  S.vendorItems=(ex.vendorItems||[]).map(v=>Object.assign({},v));
+  S.applications=(ex.applications||[]).slice();
+  curKey=k; editedKeys.clear();
+  for(const key in cardState) delete cardState[key];
+}
+
+/* ---------- helpers ---------- */
+function kv(k,v){
+  const val=Array.isArray(v)?(v.length?v.join(', '):null):v;
+  return h('div',{class:'kv'}, h('span',{class:'k'},k),
+    h('span',{class:'v'}, (val==null||val==='')?h('span',{class:'muted'},'—'):String(val)));
+}
+function filled(vals){ let n=0; vals.forEach(v=>{ if(Array.isArray(v)?v.length:(v!=null&&v!=='')) n++; }); return {have:n,need:vals.length}; }
+function pctOf(vals){ const f=filled(vals); return f.need?Math.round(100*f.have/f.need):0; }
+
+/* ---------- section definitions ---------- */
+const SECTIONS=[
+ {key:'identity',label:'Identity',
+  present:()=>true,
+  summary:()=>[S.resource.resourceType, S.resource.rrid].filter(Boolean).join(' · ')||'Resource',
+  pct:()=>pctOf([S.resource.resourceName,S.resource.resourceType,S.resource.rrid,S.resource.description]),
+  read:()=>[kv('Resource name',S.resource.resourceName),kv('Type',S.resource.resourceType),kv('RRID',S.resource.rrid),
+    kv('Synonyms',S.resource.synonyms),kv('Description',S.resource.description),
+    kv('Usage requirements',S.resource.usageRequirements),kv('How to acquire',S.resource.howToAcquire)],
+  edit:(mk)=>{
+    const g=h('div',{class:'grid2'});
+    g.appendChild(field('Resource name', txt(S.resource,'resourceName',mk)));
+    g.appendChild(field('Type', h('input',{class:'input',value:S.resource.resourceType,disabled:'disabled'}),'fixed for this record'));
+    g.appendChild(field('RRID', txt(S.resource,'rrid',mk,'RRID:…')));
+    const syn=chips({value:S.resource.synonyms,placeholder:'Add synonym…'}); bindArr(syn,()=>S.resource.synonyms=syn.get(),mk);
+    g.appendChild(field('Synonyms', syn.el));
+    g.appendChild(h('div',{class:'span2'}, field('Description', ta(S.resource,'description',mk))));
+    const ur=chips({value:S.resource.usageRequirements,placeholder:'Add requirement…'}); bindArr(ur,()=>S.resource.usageRequirements=ur.get(),mk);
+    g.appendChild(field('Usage requirements', ur.el));
+    g.appendChild(field('How to acquire', ta(S.resource,'howToAcquire',mk)));
+    return g;
+  }},
+ {key:'biology',label:'Biology',
+  present:()=>Object.keys(S.details).length>0,
+  summary:()=>biologySummary(),
+  pct:()=>{ const sp=schema[S.resource.resourceType]||[]; if(!sp.length)return 0; return pctOf(sp.map(f=>S.details[f.key])); },
+  read:()=>(schema[S.resource.resourceType]||[]).map(f=>kv(f.label,S.details[f.key])),
+  edit:(mk)=>{
+    const g=h('div',{class:'grid2'});
+    (schema[S.resource.resourceType]||[]).forEach(f=>{
+      const ctrl=detailControl(f,S.details);
+      ['input','change','click','keyup'].forEach(ev=>ctrl.addEventListener(ev,mk));
+      g.appendChild(h('div',{class:f.full?'span2':''}, field(f.label,ctrl,f.type==='chips'?'multi':null)));
+    });
+    return g;
+  }},
+ {key:'donor',label:'Donor',
+  present:()=>!!S.donor,
+  summary:()=>{ const d=S.donor; return [(d.species||[]).join(', '), d.sex, d.age?('age '+d.age):null].filter(Boolean).join(' · ')||'Shared donor'; },
+  pct:()=>pctOf([S.donor.species,S.donor.sex,S.donor.age]),
+  read:()=>[kv('Species',S.donor.species),kv('Sex',S.donor.sex),kv('Age',S.donor.age)],
+  edit:(mk)=>{
+    const sp=chips({value:S.donor.species||[],options:vocab.species}); bindArr(sp,()=>S.donor.species=sp.get(),mk);
+    const g=h('div',{class:'grid3'});
+    g.appendChild(field('Species', sp.el));
+    g.appendChild(field('Sex', selBind(['Male','Female','Unknown'],S.donor,'sex',mk)));
+    g.appendChild(field('Age', txt(S.donor,'age',mk)));
+    return g;
+  }},
+ {key:'mutations',label:'Mutations',
+  present:()=>S.mutations.length>0,
+  summary:()=>{ const n=S.mutations.length; const genes=[...new Set(S.mutations.map(m=>m.gene).filter(Boolean))].join(', '); return n+' mutation'+(n===1?'':'s')+(genes?(' · '+genes):''); },
+  pct:()=>{ if(!S.mutations.length)return 0; return Math.round(S.mutations.reduce((a,m)=>a+pctOf([m.gene,m.mutationType,m.alleleType,m.proteinVariation]),0)/S.mutations.length); },
+  read:()=>S.mutations.map((m,i)=>h('div',{class:i<S.mutations.length-1?'kv':'kv',style:'flex-wrap:wrap'},
+    h('span',{class:'k'},'Mutation '+(i+1)),
+    h('span',{class:'v'}, [m.gene||'—',(m.mutationType||[]).join(', '),(m.alleleType||[]).join(', '),m.proteinVariation].filter(Boolean).join(' · ')))),
+  edit:(mk,key)=>repeater(key,S.mutations,()=>({gene:'',mutationType:[],alleleType:[],proteinVariation:''}),(m)=>{
+    const g=h('div',{class:'grid2'});
+    g.appendChild(field('Affected gene', txt(m,'gene',mk)));
+    g.appendChild(field('Protein variation', txt(m,'proteinVariation',mk,'p.…')));
+    const mt=chips({value:m.mutationType,options:vocab.mutationType}); bindArr(mt,()=>m.mutationType=mt.get(),mk);
+    const at=chips({value:m.alleleType,options:vocab.alleleType}); bindArr(at,()=>m.alleleType=at.get(),mk);
+    g.appendChild(field('Mutation type', mt.el)); g.appendChild(field('Allele type', at.el));
+    return g;
+  },'mutation',mk)},
+ {key:'provenance',label:'Provenance',
+  present:()=>S.development.length>0,
+  summary:()=>{ const d=S.development[0]||{}; return [d.investigator&&d.investigator.name, d.funder].filter(Boolean).join(' · ')||'Development'; },
+  pct:()=>{ const d=S.development[0]||{}; return pctOf([d.investigator&&d.investigator.name,d.publication&&(d.publication.title||d.publication.doi),d.funder]); },
+  read:()=>{ const d=S.development[0]||{}; return [
+    kv('Investigator', d.investigator?[d.investigator.name,d.investigator.institution].filter(Boolean).join(' · '):null),
+    kv('Publication', d.publication?(d.publication.title||d.publication.doi||d.publication.pmid):null),
+    kv('Funder', d.funder)]; },
+  edit:(mk)=>{
+    if(!S.development.length) S.development.push({investigator:null,publication:null,funder:''});
+    const d=S.development[0]; const w=h('div',{});
+    w.appendChild(field('Investigator', invLinker(d,mk),'link, don\'t duplicate'));
+    w.appendChild(h('div',{class:'grid2'},
+      field('Funder', selBind(NF.data.funders.map(f=>f.name),d,'funder',mk)),
+      field('Publication', pubLinker(d,mk))));
+    return w;
+  }},
+ {key:'vendors',label:'Vendors',
+  present:()=>S.vendorItems.length>0,
+  summary:()=>{ const n=S.vendorItems.length; const names=S.vendorItems.map(v=>v.vendor).filter(Boolean).join(', '); return n+' vendor'+(n===1?'':'s')+(names?(' · '+names):''); },
+  pct:()=>{ if(!S.vendorItems.length)return 0; return Math.round(S.vendorItems.reduce((a,v)=>a+pctOf([v.vendor,v.catalogNumber,v.url]),0)/S.vendorItems.length); },
+  read:()=>S.vendorItems.map((v,i)=>kv('Vendor '+(i+1), [v.vendor,v.catalogNumber].filter(Boolean).join(' · '))),
+  edit:(mk,key)=>repeater(key,S.vendorItems,()=>({vendor:'',catalogNumber:'',url:''}),(v)=>{
+    const g=h('div',{class:'grid3'});
+    g.appendChild(field('Vendor', selBind(NF.data.vendors.map(x=>x.name),v,'vendor',mk)));
+    g.appendChild(field('Catalog #', txt(v,'catalogNumber',mk)));
+    g.appendChild(field('URL', txt(v,'url',mk)));
+    return g;
+  },'vendor',mk)},
+ {key:'observations',label:'Observations',
+  present:()=>S.observations.length>0,
+  summary:()=>{ const n=S.observations.length; return n+' observation'+(n===1?'':'s'); },
+  pct:()=>{ if(!S.observations.length)return 0; return Math.round(S.observations.reduce((a,o)=>a+pctOf([o.text,o.type]),0)/S.observations.length); },
+  read:()=>S.observations.map(o=>h('div',{class:'obs-read'}, (o.text||'—'),
+    h('div',{class:'om'}, [(o.type||[]).join(', '), o.phase, o.submitter].filter(Boolean).join(' · ')))),
+  edit:(mk,key)=>repeater(key,S.observations,()=>({text:'',type:[],phase:'',reliability:'',submitter:''}),(o)=>{
+    const w=h('div',{});
+    w.appendChild(field('Observation', ta(o,'text',mk)));
+    const ty=chips({value:o.type,options:vocab.observationType}); bindArr(ty,()=>o.type=ty.get(),mk);
+    const g=h('div',{class:'grid3'});
+    g.appendChild(field('Type', ty.el));
+    g.appendChild(field('Phase', selBind(vocab.observationPhase,o,'phase',mk)));
+    g.appendChild(field('Reliability', selBind(['High','Medium','Low'],o,'reliability',mk)));
+    w.appendChild(g); return w;
+  },'observation',mk)},
+ {key:'applications',label:'Applications',
+  present:()=>S.applications.length>0,
+  summary:()=>S.applications.join(', ')||'Applications',
+  pct:()=>S.applications.length?100:0,
+  read:()=>[kv('Applications',S.applications)],
+  edit:(mk)=>{ const c=chips({value:S.applications,options:vocab.applications,placeholder:'Add application…'}); bindArr(c,()=>S.applications=c.get(),mk); return c.el; }},
+];
+
+/* ---------- bound-control helpers ---------- */
+function txt(obj,key,mk,ph){ return h('input',{class:'input',placeholder:ph||'',value:obj[key]||'',oninput:e=>{obj[key]=e.target.value;mk();}}); }
+function ta(obj,key,mk){ return h('textarea',{class:'input',rows:2,value:obj[key]||'',oninput:e=>{obj[key]=e.target.value;mk();}}); }
+function selBind(options,obj,key,mk){ return select(options,obj[key],v=>{obj[key]=v;mk();}); }
+function bindArr(c,setter,mk){ ['click','keyup'].forEach(ev=>c.el.addEventListener(ev,()=>{setter();mk();})); setter(); }
+function biologySummary(){
+  const d=S.details, t=S.resource.resourceType;
+  if(t==='Cell Line') return d.cellLineCategory||'Cell line';
+  if(t==='Animal Model') return [d.backgroundStrain,d.animalState].filter(Boolean).join(' · ')||'Animal model';
+  if(t==='Antibody') return [d.clonality,d.hostOrganism&&('host '+d.hostOrganism)].filter(Boolean).join(' · ')||'Antibody';
+  return Object.keys(d).length+' attributes';
+}
+function invLinker(d,mk){
+  const box=h('div',{});
+  const l=linker({pool:NF.data.investigators,placeholder:'Search investigator…',describe:p=>p.institution||'',
+    onPick:it=>{d.investigator=it._new?{name:it.name,_new:true}:{name:it.name,institution:it.institution,orcid:it.orcid};paint();mk();NF.toast(it._new?('Will create "'+it.name+'"'):('Linked '+it.name),'🔗');}});
+  function paint(){ box.innerHTML=''; if(d.investigator) box.appendChild(h('div',{class:'linked'},'🔗 ',h('strong',{},d.investigator.name),d.investigator.institution?(' · '+d.investigator.institution):'',
+    h('span',{class:'ok'},d.investigator._new?'new ✎':'matched ✓'),h('span',{class:'btn sm ghost',style:'margin-left:6px',onclick:()=>{d.investigator=null;paint();mk();}},'change'))); else box.appendChild(l.el); }
+  paint(); return box;
+}
+function pubLinker(d,mk){
+  const box=h('div',{});
+  const l=linker({pool:NF.data.publications,placeholder:'Search title / DOI / PMID…',describe:p=>p.pmid||'',
+    onPick:it=>{d.publication=it._new?{title:it.name}:{title:it.title,doi:it.doi,pmid:it.pmid};paint();mk();NF.toast(it._new?'New publication queued':'Linked publication','🔗');}});
+  function paint(){ box.innerHTML=''; if(d.publication) box.appendChild(h('div',{class:'linked blue'},'📄 ',h('strong',{style:'font-weight:500'},((d.publication.title||d.publication.doi||'publication')).slice(0,52)+'…'),
+    h('span',{class:'btn sm ghost',style:'margin-left:auto',onclick:()=>{d.publication=null;paint();mk();}},'change'))); else box.appendChild(l.el); }
+  paint(); return box;
+}
+function repeater(key,arr,factory,rowRender,noun,mk){
+  const host=h('div',{});
+  function paint(){ host.innerHTML=''; arr.forEach((item,i)=>host.appendChild(h('div',{class:'rep-item'},
+    h('span',{class:'rm',onclick:()=>{arr.splice(i,1);mk();paint();updateMeters(key);}},'×'), rowRender(item))));
+    host.appendChild(h('div',{class:'add-row',onclick:()=>{arr.push(factory());mk();paint();updateMeters(key);}},'+ Add '+noun)); }
+  paint(); return host;
+}
+
+/* ---------- edited badge + meters ---------- */
+function markEdited(key){ editedKeys.add(key); if(badgeEl[key]) badgeEl[key].style.display=''; updateMeters(key); }
+function updateMeters(key){
+  const sec=SECTIONS.find(s=>s.key===key);
+  if(sec&&meterFill[key]) meterFill[key].style.width=sec.pct()+'%';
+  updateTop();
+}
+function updateTop(){
+  const pct=NF.completeness(S);
+  topfill.style.width=pct+'%';
+  topstat.textContent=pct+'% complete · '+NF.rowCount(S)+' rows across '+NF.tableCount(S)+' tables'+(editedKeys.size?(' · '+editedKeys.size+' card'+(editedKeys.size===1?'':'s')+' edited'):'');
+}
+
+/* ---------- card + stack rendering ---------- */
+function renderCard(sec){
+  const st=cardState[sec.key]||(cardState[sec.key]={expanded:false,editing:false});
+  const chev=h('span',{class:'chev'+(st.expanded?' open':'')},'▶');
+  const badge=h('span',{class:'pill amber',style:'display:'+(editedKeys.has(sec.key)?'':'none')},'● edited');
+  badgeEl[sec.key]=badge;
+  const mf=h('i',{style:'width:'+sec.pct()+'%'}); meterFill[sec.key]=mf;
+  const editBtn=h('button',{class:'btn sm'+(st.editing?' primary':''),onclick:e=>{e.stopPropagation(); st.editing=!st.editing; if(st.editing)st.expanded=true; rerenderCard(sec.key);}}, st.editing?'Done':'Edit');
+  const header=h('div',{class:'rc-h',onclick:()=>{ st.expanded=!st.expanded; rerenderCard(sec.key); }},
+    chev,
+    h('span',{class:'ttl'}, sec.label),
+    h('span',{class:'sum'}, sec.summary()),
+    badge,
+    h('div',{class:'rc-meter'}, h('div',{class:'meter'}, mf)),
+    editBtn);
+  const card=h('div',{class:'rc'}, header);
+  if(st.expanded){
+    const body=h('div',{class:'rc-b'});
+    if(st.editing) body.appendChild(sec.edit(()=>markEdited(sec.key), sec.key));
+    else sec.read().forEach(n=>body.appendChild(n));
+    card.appendChild(body);
+  }
+  return card;
+}
+function rerenderCard(key){
+  const sec=SECTIONS.find(s=>s.key===key);
+  const fresh=renderCard(sec);
+  if(cardEls[key]){ cardEls[key].replaceWith(fresh); }
+  cardEls[key]=fresh;
+}
+function render(){
+  document.getElementById('ftitle').textContent='Inspecting · '+(S.resource.resourceName||'record');
+  // switcher
+  switcher.innerHTML='';
+  EXAMPLES.forEach(ex=>{
+    switcher.appendChild(h('div',{class:'seg'+(ex.key===curKey?' on':''),onclick:()=>{ loadExample(ex.key); render(); NF.toast('Loaded '+S.resource.resourceName,'🧬'); }},
+      ex.label, h('span',{class:'sub'}, NF.detailTable(ex.label))));
+  });
+  // stack
+  stack.innerHTML='';
+  SECTIONS.filter(s=>s.present()).forEach(sec=>{ const c=renderCard(sec); cardEls[sec.key]=c; stack.appendChild(c); });
+  updateTop();
+}
+
+document.getElementById('loadEx').onclick=()=>{ loadExample('animalModel'); render(); NF.toast('Loaded '+S.resource.resourceName+' — '+NF.rowCount(S)+' rows','🧬'); };
+document.getElementById('saveBtn').onclick=()=>NF.toast('Updated '+NF.rowCount(S)+' rows (demo — nothing written)','✓');
+
+loadExample('cellLine');
+render();
+NF.taskBrief({mode:'edit',default:'cell'});
+NF.top('A5'); NF.feedback('A5');
+</script>
+</body></html>

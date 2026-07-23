@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A3 · AI Draft & Approve — NF Data Entry</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<style>
+ .panes{display:grid;grid-template-columns:390px 1fr;min-height:560px}
+ .src-pane{padding:22px 22px 26px;border-right:1px solid var(--line2);background:var(--panel2);display:flex;flex-direction:column}
+ .prop-pane{padding:22px 24px 26px;overflow:auto}
+ .tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+ .tab{padding:6px 11px;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;border:1px solid var(--line);background:#fff;color:var(--slate)}
+ .tab:hover{border-color:#B8C2CC;color:var(--ink)}
+ .tab.on{background:var(--blue);border-color:var(--blue);color:#fff}
+ .spin{width:30px;height:30px;border:3px solid var(--blue-tint);border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite}
+ @keyframes spin{to{transform:rotate(360deg)}}
+ .thinking{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:16px;text-align:center;color:var(--slate)}
+ .emptyprop{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:12px;text-align:center;color:var(--mute);padding:40px}
+ .emptyprop .big{font-size:30px}
+ .prow{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#fff;position:relative;transition:.15s}
+ .prow.high{border-left:3px solid var(--green)}
+ .prow.review{border-left:3px solid var(--amber)}
+ .prow.approved{background:var(--green-tint2);border-color:var(--green-line)}
+ .prow .kv{font-size:12.5px;color:var(--slate2);margin-top:7px;line-height:1.6}
+ .prow .kv .k{color:var(--mute)}
+ .prow .src{font-size:11.5px;color:var(--mute);margin-top:6px}
+ .prow .src b{color:var(--slate);font-weight:600}
+ .prow .rowact{display:flex;gap:8px;margin-top:11px}
+ .flash{box-shadow:0 0 0 3px var(--amber-tint)}
+</style>
+</head>
+<body>
+<script src="data.js"></script>
+<script src="shared.js"></script>
+<div class="wrap" style="padding-top:26px;padding-bottom:30px">
+  <div class="between" style="margin-bottom:16px">
+    <div>
+      <div class="eyebrow">Track A · Single tool · Concept A3</div>
+      <h1 style="font-size:30px;margin:4px 0 0">AI Draft &amp; Approve</h1>
+      <p class="slate" style="margin:6px 0 0;max-width:660px">Paste a DOI, PMID, RRID or a paragraph of free text. The AI drafts the whole record graph — one approvable row per element, each with a confidence score and where it came from. You approve; nothing is written until you do.</p>
+    </div>
+    <button class="btn" id="loadEx">Load worked example</button>
+  </div>
+  <div class="frame">
+    <div class="frame-bar"><i class="r"></i><i class="y"></i><i class="g"></i>
+      <span class="frame-title" id="ftitle">Draft a tool from a source</span>
+      <span class="right"><span class="dotpulse"></span>Draft only — not saved</span></div>
+    <div class="panes">
+      <div class="src-pane" id="srcPane"></div>
+      <div class="prop-pane" id="propPane"></div>
+    </div>
+  </div>
+</div>
+<script>
+const {h,field,select}=NF;
+const ex=NF.data.examples.animalModel;
+const seedDoi=ex.development[0].publication.doi;
+const seedText=seedDoi+'\n\n'+ex.description;
+const matchedInv=NF.data.investigators.find(i=>i.name===ex.development[0].investigator.name)||{name:ex.development[0].investigator.name,uses:1,institution:ex.development[0].investigator.institution};
+
+const SOURCES=['DOI / PMID','RRID','Catalog URL','Free text'];
+let activeSource=0;
+let phase='idle'; // idle | thinking | proposed
+const approved=new Set();
+
+// proposed rows drafted FROM the animalModel example
+const PROPOSED=[
+  {id:'resource',table:'Resource',title:'Resource',conf:98,src:'title',tier:'high',
+   kv:[['resourceName',ex.resourceName],['resourceType','Animal Model']]},
+  {id:'details',table:NF.detailTable('Animal Model'),title:'Details',conf:93,src:'abstract',tier:'high',
+   kv:[['backgroundStrain',ex.details.backgroundStrain],['geneticDisorder',(ex.details.animalModelGeneticDisorder||[]).join(', ')],['manifestation',(ex.details.animalModelOfManifestation||[]).join(', ')]]},
+  {id:'donor',table:'Donor · shared',title:'Donor',conf:96,src:'methods',tier:'high',
+   kv:[['species',(ex.donor.species||[]).join(', ')]]},
+  {id:'mut0',table:'Mutation → MutationDetails',title:'Mutation 1',conf:94,src:'title + abstract',tier:'high',
+   kv:[['gene',ex.mutations[0].gene],['proteinVariation',ex.mutations[0].proteinVariation],['mutationType',(ex.mutations[0].mutationType||[]).join(', ')]]},
+  {id:'mut1',table:'Mutation → MutationDetails',title:'Mutation 2',conf:86,src:'abstract',tier:'review',
+   kv:[['gene',ex.mutations[1].gene],['mutationType',(ex.mutations[1].mutationType||[]).join(', ')],['alleleType',(ex.mutations[1].alleleType||[]).join(', ')]]},
+  {id:'dev',table:'Development → Investigator / Publication',title:'Development',conf:91,src:'author list',tier:'review',match:true},
+  {id:'obs',table:'Observation',title:'Observations',conf:64,src:'results',tier:'review',warn:true},
+];
+
+const srcPane=document.getElementById('srcPane');
+const propPane=document.getElementById('propPane');
+
+/* ---------- LEFT: source pane ---------- */
+function renderSrc(){
+  srcPane.innerHTML='';
+  srcPane.appendChild(h('div',{class:'eyebrow',style:'margin-bottom:10px'},'Source'));
+  const tabs=h('div',{class:'tabs'});
+  SOURCES.forEach((s,i)=>tabs.appendChild(h('div',{class:'tab'+(i===activeSource?' on':''),onclick:()=>{activeSource=i;renderSrc();}},s)));
+  srcPane.appendChild(tabs);
+  srcPane.appendChild(field('Paste '+SOURCES[activeSource],
+    h('textarea',{class:'input',id:'srcText',rows:9,style:'min-height:180px',value:seedText})));
+  srcPane.appendChild(h('div',{class:'note',style:'margin-bottom:14px'},'The AI reads the source, drafts every table in the record graph, and pre-matches shared entities. Nothing is saved until you approve.'));
+  srcPane.appendChild(h('button',{class:'btn primary block',id:'draftBtn',
+    disabled:phase==='thinking'?'disabled':null,onclick:draft},'✨ Draft record graph'));
+  srcPane.appendChild(h('div',{style:'flex:1'}));
+  srcPane.appendChild(h('div',{class:'note',style:'margin-top:16px;padding-top:14px;border-top:1px solid var(--line2)'},
+    '💡 Worked example seeded: ',h('span',{class:'mono',style:'font-size:11.5px'},seedDoi)));
+}
+
+/* ---------- thinking + draft trigger ---------- */
+function draft(){
+  phase='thinking'; approved.clear(); renderSrc(); renderProp();
+  const msgs=['Reading abstract & title…','Extracting resource + biology…','Matching investigator against 60 known records…','Drafting mutation and observation rows…'];
+  let i=0;
+  const label=propPane.querySelector('#thinkMsg');
+  const tick=setInterval(()=>{ i=(i+1)%msgs.length; if(label)label.textContent=msgs[i]; },230);
+  setTimeout(()=>{ clearInterval(tick); phase='proposed'; renderSrc(); renderProp(); NF.toast('AI drafted '+PROPOSED.length+' rows — approve to write','✨'); },900);
+}
+
+/* ---------- RIGHT: proposed pane ---------- */
+function renderProp(){
+  propPane.innerHTML='';
+  if(phase==='idle'){
+    propPane.appendChild(h('div',{class:'emptyprop'},
+      h('div',{class:'big'},'✨'),
+      h('div',{style:'font-size:15px;font-weight:600;color:var(--slate)'},'No draft yet'),
+      h('div',{style:'max-width:280px'},'Paste a source on the left and hit “Draft record graph”. The proposed rows will appear here for your approval.')));
+    return;
+  }
+  if(phase==='thinking'){
+    propPane.appendChild(h('div',{class:'thinking'},
+      h('div',{class:'spin'}),
+      h('div',{id:'thinkMsg',style:'font-size:14px;font-weight:600'},'Reading abstract & title…'),
+      h('div',{class:'note'},'Drafting the record graph from your source')));
+    return;
+  }
+  // header
+  propPane.appendChild(h('div',{class:'between',style:'margin-bottom:4px'},
+    h('div',{},
+      h('div',{class:'eyebrow'},'AI proposal'),
+      h('div',{style:'font-size:19px;font-weight:700;margin-top:2px'},'Proposed record · '+PROPOSED.length+' rows')),
+    h('span',{class:'pill '+(approved.size===PROPOSED.length?'green':'grey')}, approved.size+' / '+PROPOSED.length+' approved')));
+  propPane.appendChild(h('div',{class:'note',style:'margin-bottom:14px'},
+    'Each row was drafted from the source. ',
+    h('span',{class:'pill green',style:'padding:1px 7px'},'green = high confidence'),' ',
+    h('span',{class:'pill amber',style:'padding:1px 7px'},'amber = needs review')));
+
+  // action bar
+  propPane.appendChild(h('div',{style:'display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap'},
+    h('button',{class:'btn green sm',onclick:approveHigh},'✓ Approve all high-confidence'),
+    h('button',{class:'btn sm',onclick:reviewEach},'Review each'),
+    h('span',{style:'flex:1'}),
+    h('button',{class:(approved.size?'btn green sm':'btn sm'),onclick:writeRows},'Write approved rows →')));
+
+  PROPOSED.forEach(p=>propPane.appendChild(rowCard(p)));
+}
+
+function rowCard(p){
+  const isApp=approved.has(p.id);
+  const card=h('div',{class:'prow '+p.tier+(isApp?' approved':''),id:'prow-'+p.id});
+  card.appendChild(h('div',{class:'between'},
+    h('div',{class:'flex'},
+      h('strong',{style:'font-size:14px'},p.title),
+      h('span',{class:'pill grey',style:'font-family:DM Mono,monospace;font-size:11px'},p.table)),
+    h('span',{class:'pill '+(p.tier==='high'?'green':'amber')}, p.conf+'%')));
+
+  if(p.match){
+    card.appendChild(h('div',{style:'margin-top:9px'},
+      h('div',{class:'linked'},'🔗 matched ',h('strong',{},matchedInv.name),
+        ' · '+(matchedInv.institution||'')+' · used by '+matchedInv.uses+' tools',
+        h('span',{class:'ok'},'confirm link'))));
+    card.appendChild(h('div',{class:'kv'},h('span',{class:'k'},'publication: '),(ex.development[0].publication.title||'').slice(0,62)+'…'));
+  } else if(p.warn){
+    card.appendChild(h('div',{class:'sec',style:'margin:9px 0 0;border-color:var(--amber-line);background:var(--amber-tint)'},
+      h('span',{class:'sec-tag amber'},'⚠ incomplete'),
+      h('div',{style:'font-size:13px;color:var(--amber-ink);font-weight:500'},
+        'AI found only 3 of 13 phenotype notes — add the rest by hand.'),
+      h('div',{class:'kv',style:'color:var(--amber-ink)'},'"'+ex.observations[0].text.slice(0,80)+'…"')));
+  } else {
+    card.appendChild(h('div',{class:'kv'}, p.kv.map(([k,v])=>h('div',{},h('span',{class:'k'},k+': '),v||'—'))));
+  }
+
+  card.appendChild(h('div',{class:'src'},'extracted from ',h('b',{},p.src)));
+
+  card.appendChild(h('div',{class:'rowact'},
+    isApp
+      ? h('button',{class:'btn green sm',onclick:()=>{approved.delete(p.id);renderProp();}},'✓ Approved')
+      : h('button',{class:'btn sm',onclick:()=>{approved.add(p.id);renderProp();}},p.match?'Confirm link':'Approve'),
+    h('button',{class:'btn sm ghost',onclick:()=>NF.toast('Inline edit for “'+p.title+'” (demo)','✎')},'Edit')));
+  return card;
+}
+
+function approveHigh(){
+  PROPOSED.filter(p=>p.tier==='high').forEach(p=>approved.add(p.id));
+  renderProp();
+  NF.toast('Approved '+PROPOSED.filter(p=>p.tier==='high').length+' high-confidence rows','✓');
+}
+function reviewEach(){
+  const first=PROPOSED.find(p=>!approved.has(p.id));
+  if(!first){ NF.toast('Everything is already approved','✓'); return; }
+  const pending=PROPOSED.filter(p=>!approved.has(p.id)).length;
+  const el=document.getElementById('prow-'+first.id);
+  if(el){ el.scrollIntoView({behavior:'smooth',block:'center'}); el.classList.add('flash'); setTimeout(()=>el.classList.remove('flash'),1200); }
+  NF.toast(pending+' row'+(pending>1?'s':'')+' still need review','👀');
+}
+
+/* build the normalized state from the example (mirrors a1.html's loader) */
+function buildState(){
+  const S=NF.blankState('Animal Model');
+  S.resource={resourceName:ex.resourceName,resourceType:'Animal Model',rrid:ex.rrid||'',synonyms:ex.synonyms||[],description:ex.description||'',usageRequirements:ex.usageRequirements||[],howToAcquire:ex.howToAcquire||''};
+  S.details=Object.assign({},ex.details);
+  S.donor=ex.donor&&Object.keys(ex.donor).length?Object.assign({species:[],sex:'',age:''},ex.donor):null;
+  S.mutations=ex.mutations.map(m=>Object.assign({},m));
+  S.development=ex.development.map(d=>({investigator:d.investigator?Object.assign({},d.investigator):null,publication:d.publication,funder:d.funder}));
+  S.observations=ex.observations.map(o=>Object.assign({},o));
+  return S;
+}
+function writeRows(){
+  if(!approved.size){ NF.toast('Approve at least one row first','⚠'); return; }
+  const S=buildState();
+  NF.showRows(S);
+  NF.toast('Saved '+NF.rowCount(S)+' rows across '+NF.tableCount(S)+' tables (demo — nothing written)','✓');
+}
+
+/* intro button just triggers the draft flow */
+document.getElementById('loadEx').onclick=()=>{ activeSource=0; renderSrc(); draft(); };
+
+renderSrc(); renderProp();
+NF.taskBrief();
+NF.top('A3'); NF.feedback('A3');
+</script>
+</body></html>

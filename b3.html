@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>B3 · Batch Wizard + Shared Defaults — NF Data Entry</title>
+<title>B3 · Batch Wizard + Shared Defaults — Vehicle Data Entry</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
@@ -23,14 +23,14 @@
 </style>
 </head>
 <body>
-<script src="data.js"></script>
+<script src="data.cars.js"></script>
 <script src="shared.js"></script>
 <div class="wrap" style="padding-top:26px;padding-bottom:30px">
   <div class="between" style="margin-bottom:16px">
     <div>
-      <div class="eyebrow amber">Track B · Multiple tools · Concept B3</div>
+      <div class="eyebrow amber">Track B · Multiple vehicles · Concept B3</div>
       <h1 style="font-size:30px;margin:4px 0 0">Batch Wizard + Shared Defaults</h1>
-      <p class="slate" style="margin:6px 0 0;max-width:680px">One lab adding several similar tools at once. Set the shared context once — type, investigator, funder, lab, one shared detail — then rip through a queue typing only what differs per tool. Keyboard-first: <span class="kbd">⏎</span> saves and jumps to the next tool.</p>
+      <p class="slate" style="margin:6px 0 0;max-width:680px">One brand adding several similar vehicles at once. Set the shared context once — category, designer, brand, factory, one shared detail — then rip through a queue typing only what differs per vehicle. Keyboard-first: <span class="kbd">⏎</span> saves and jumps to the next vehicle.</p>
     </div>
     <button class="btn" id="loadEx">Peek at a filled example</button>
   </div>
@@ -45,28 +45,28 @@
 const {h,field,select,linker}=NF;
 const vocab=NF.vocab;
 
-// per-type field specs: one SHARED detail (applied to every tool) + one DISTINGUISHING detail (per tool)
+// per-category field specs: one SHARED detail (applied to every vehicle) + one DISTINGUISHING detail (per vehicle)
 const SHARED_FIELD={
- 'Animal Model':{key:'backgroundStrain',label:'Background strain',ph:'e.g. C57BL/6'},
- 'Cell Line':{key:'cellLineCategory',label:'Cell line category',type:'select',vocab:'cellLineCategory'},
- 'Antibody':{key:'hostOrganism',label:'Host organism',type:'select',vocab:'hostOrganism'},
- 'Genetic Reagent':{key:'vectorBackbone',label:'Vector backbone'},
- 'Biobank':{key:'biobankName',label:'Biobank name'},
- 'Patient-Derived Model':{key:'hostStrain',label:'Host strain'},
- 'Organoid Protocol':{key:'matrixType',label:'Matrix type'},
- 'Computational Tool':{key:'programmingLanguage',label:'Primary language'},
- 'Clinical Assessment Tool':{key:'scoringMethod',label:'Scoring method'},
+ 'Sedan':{key:'platform',label:'Platform',ph:'e.g. Honda CD platform'},
+ 'SUV':{key:'suvClass',label:'SUV class',type:'select',vocab:'cellLineCategory'},
+ 'Sports Car':{key:'assembledIn',label:'Assembled in',type:'select',vocab:'hostOrganism'},
+ 'Pickup Truck':{key:'bedConfig',label:'Bed configuration'},
+ 'Minivan':{key:'configName',label:'Configuration'},
+ 'Electric Vehicle':{key:'powertrainType',label:'Powertrain type',type:'select',vocab:'softwareType'},
+ 'Convertible':{key:'roofType',label:'Roof type'},
+ 'Hybrid':{key:'hybridType',label:'Hybrid type'},
+ 'Off-Roader':{key:'chassisType',label:'Chassis type'},
 };
 const DISTINGUISH_FIELD={
- 'Animal Model':{key:'animalState',label:'Animal state',type:'select',vocab:'animalState'},
- 'Cell Line':{key:'tissue',label:'Tissue'},
- 'Antibody':{key:'targetAntigen',label:'Target antigen'},
- 'Genetic Reagent':{key:'insertName',label:'Insert name'},
- 'Biobank':{key:'contact',label:'Contact'},
- 'Patient-Derived Model':{key:'passageNumber',label:'Passage number'},
- 'Organoid Protocol':{key:'organoidType',label:'Organoid type'},
- 'Computational Tool':{key:'softwareVersion',label:'Version'},
- 'Clinical Assessment Tool':{key:'numberOfItems',label:'Number of items'},
+ 'Sedan':{key:'trimLevel',label:'Trim level'},
+ 'SUV':{key:'seatingRows',label:'Seating rows'},
+ 'Sports Car':{key:'horsepower',label:'Horsepower'},
+ 'Pickup Truck':{key:'payload',label:'Payload'},
+ 'Minivan':{key:'dealerContact',label:'Dealer contact'},
+ 'Electric Vehicle':{key:'epaRange',label:'EPA range'},
+ 'Convertible':{key:'seatCount',label:'Seat count'},
+ 'Hybrid':{key:'combinedMpg',label:'Combined MPG'},
+ 'Off-Roader':{key:'tireSize',label:'Tire size'},
 };
 
 let phase='setup'; // 'setup' | 'batch'
@@ -100,18 +100,18 @@ function render(){ app.innerHTML=''; (phase==='setup'?renderSetup:renderBatch)()
 function renderSetup(){
   document.getElementById('ftitle').textContent='Step 1 of 2 · shared context';
   const el=h('div',{style:'padding:26px 30px;max-width:720px'});
-  el.appendChild(h('div',{class:'eyebrow amber'},'Step 1 · set once, applied to every tool'));
+  el.appendChild(h('div',{class:'eyebrow amber'},'Step 1 · set once, applied to every vehicle'));
   el.appendChild(h('div',{style:'font-size:20px;font-weight:700;margin:2px 0 4px'},'Shared context for this batch'));
-  el.appendChild(h('div',{class:'note',style:'margin-bottom:20px'},'These values are locked onto every tool you add in Step 2, so you only type what differs per tool.'));
+  el.appendChild(h('div',{class:'note',style:'margin-bottom:20px'},'These values are locked onto every vehicle you add in Step 2, so you only type what differs per vehicle.'));
 
   const g=h('div',{class:'grid2'});
-  g.appendChild(field('Tool type', select(vocab.resourceType,shared.resourceType,v=>{shared.resourceType=v;shared.detail='';render();}),'decides the detail table'));
-  g.appendChild(field('Funder', select(NF.data.funders.map(f=>f.name),shared.funder,v=>shared.funder=v)));
-  g.appendChild(h('div',{class:'span2'},field('Investigator', invLinker(),'shared row — link the existing one')));
-  g.appendChild(field('Institution / lab', h('input',{class:'input',placeholder:'e.g. University of Alabama at Birmingham',value:shared.institution,oninput:e=>shared.institution=e.target.value})));
+  g.appendChild(field('Category', select(vocab.resourceType,shared.resourceType,v=>{shared.resourceType=v;shared.detail='';render();}),'decides the spec fields'));
+  g.appendChild(field('Brand', select(NF.data.funders.map(f=>f.name),shared.funder,v=>shared.funder=v)));
+  g.appendChild(h('div',{class:'span2'},field('Designer', invLinker(),'shared row — link the existing one')));
+  g.appendChild(field('Factory / assembly plant', h('input',{class:'input',placeholder:'e.g. Marysville, Ohio plant',value:shared.institution,oninput:e=>shared.institution=e.target.value})));
   const sf=sharedField();
   if(sf) g.appendChild(field(sf.label+' (shared)', scalarControl(sf,shared,'detail')));
-  else g.appendChild(field('Shared detail', h('input',{class:'input',placeholder:'pick a tool type first',disabled:'disabled'})));
+  else g.appendChild(field('Shared detail', h('input',{class:'input',placeholder:'pick a category first',disabled:'disabled'})));
   el.appendChild(g);
 
   el.appendChild(h('div',{style:'display:flex;gap:12px;margin-top:24px;align-items:center'},
@@ -143,21 +143,21 @@ function renderBatch(){
   // ---- left: compact per-tool form ----
   const form=h('div',{class:'form'});
   form.appendChild(h('div',{class:'between',style:'margin-bottom:16px'},
-    h('div',{class:'counter'},'Tool ',(tools.length+1),' · ',h('span',{class:'saved'},tools.length),' saved'),
-    h('span',{class:'note'},'Only what differs per tool')));
+    h('div',{class:'counter'},'Vehicle ',(tools.length+1),' · ',h('span',{class:'saved'},tools.length),' saved'),
+    h('span',{class:'note'},'Only what differs per vehicle')));
 
-  const nameInput=h('input',{class:'input',placeholder:'Resource name (unique per tool)',value:draft.name,
+  const nameInput=h('input',{class:'input',placeholder:'Model name (unique per vehicle)',value:draft.name,
     oninput:e=>draft.name=e.target.value, onkeydown:onEnterSave});
-  form.appendChild(field('Name', nameInput, 'press ⏎ to save & next'));
+  form.appendChild(field('Model name', nameInput, 'press ⏎ to save & next'));
 
   const g=h('div',{class:'grid2'});
-  g.appendChild(field('Affected gene', h('input',{class:'input',placeholder:'e.g. Nf1',value:draft.gene,oninput:e=>draft.gene=e.target.value,onkeydown:onEnterSave})));
-  g.appendChild(field('Protein variation', h('input',{class:'input',placeholder:'p.…',value:draft.proteinVariation,oninput:e=>draft.proteinVariation=e.target.value,onkeydown:onEnterSave})));
+  g.appendChild(field('Package', h('input',{class:'input',placeholder:'e.g. Touring',value:draft.gene,oninput:e=>draft.gene=e.target.value,onkeydown:onEnterSave})));
+  g.appendChild(field('Engine code', h('input',{class:'input',placeholder:'e.g. K20C4',value:draft.proteinVariation,oninput:e=>draft.proteinVariation=e.target.value,onkeydown:onEnterSave})));
   form.appendChild(g);
   const df=distField();
   if(df) form.appendChild(field(df.label, scalarControl(df,draft,'distinguish',onEnterSave)));
 
-  form.appendChild(h('div',{class:'note',style:'margin:2px 0 16px'},'This tool → ',h('b',{},NF.rowCount(buildToolState(draft))),' rows, merged with the shared context above.'));
+  form.appendChild(h('div',{class:'note',style:'margin:2px 0 16px'},'This vehicle → ',h('b',{},NF.rowCount(buildToolState(draft))),' rows, merged with the shared context above.'));
 
   form.appendChild(h('div',{style:'display:flex;gap:12px;align-items:center'},
     h('button',{class:'btn primary',onclick:saveNext},'Save & next  ',h('span',{class:'kbd',style:'border-color:rgba(255,255,255,.5);background:transparent;color:#fff'},'⏎')),
@@ -169,9 +169,9 @@ function renderBatch(){
   const q=h('div',{class:'queue'});
   q.appendChild(h('div',{class:'between'},
     h('div',{class:'eyebrow'},'Batch queue'),
-    h('span',{class:'pill grey'},tools.length+' tool'+(tools.length===1?'':'s'))));
+    h('span',{class:'pill grey'},tools.length+' vehicle'+(tools.length===1?'':'s'))));
   const scroll=h('div',{class:'qscroll'});
-  if(!tools.length) scroll.appendChild(h('div',{class:'qempty'},'No tools yet — fill the form and press ⏎.'));
+  if(!tools.length) scroll.appendChild(h('div',{class:'qempty'},'No vehicles yet — fill the form and press ⏎.'));
   tools.forEach((t,i)=>{
     scroll.appendChild(h('div',{class:'qitem'},
       h('span',{class:'rm',title:'Remove',onclick:()=>{tools.splice(i,1);render();}},'×'),
@@ -183,7 +183,7 @@ function renderBatch(){
   q.appendChild(scroll);
   q.appendChild(h('hr',{class:'hr',style:'margin:14px 0 12px'}));
   q.appendChild(h('button',{class:'btn block',style:'margin-bottom:10px',disabled:tools.length?null:'disabled',onclick:seeBatchRows},'See rows for the batch'));
-  q.appendChild(h('button',{class:'btn green block',disabled:tools.length?null:'disabled',onclick:commit},'Commit '+tools.length+' tool'+(tools.length===1?'':'s')));
+  q.appendChild(h('button',{class:'btn green block',disabled:tools.length?null:'disabled',onclick:commit},'Commit '+tools.length+' vehicle'+(tools.length===1?'':'s')));
   grid.appendChild(q);
 
   app.appendChild(grid);
@@ -198,7 +198,7 @@ function scalarControl(spec,obj,key,onkey){
 }
 function onEnterSave(e){ if(e.key==='Enter'){ e.preventDefault(); saveNext(); } }
 function saveNext(){
-  if(!draft.name.trim()){ NF.toast('Give the tool a name first','⚠'); return; }
+  if(!draft.name.trim()){ NF.toast('Give the vehicle a name first','⚠'); return; }
   tools.push(Object.assign({},draft));
   const s=buildToolState(draft);
   NF.toast('Saved "'+draft.name.trim()+'" · '+NF.rowCount(s)+' rows · '+tools.length+' in batch','✓');
@@ -207,7 +207,7 @@ function saveNext(){
 }
 function invLinker(){
   const box=h('div',{});
-  const l=linker({pool:NF.data.investigators,placeholder:'Search investigator…',describe:p=>p.institution||'',
+  const l=linker({pool:NF.data.investigators,placeholder:'Search designer…',describe:p=>p.institution||'',
     onPick:it=>{ shared.investigator=it._new?{name:it.name,_new:true}:{name:it.name,institution:it.institution,orcid:it.orcid};
       if(!shared.institution&&shared.investigator.institution) shared.institution=shared.investigator.institution;
       paint(); NF.toast(it._new?('Will create "'+it.name+'"'):('Linked '+it.name),'🔗'); }});
@@ -223,37 +223,37 @@ function seeBatchRows(){
   const first=buildToolState(tools[0]);
   const body=h('div',{});
   body.appendChild(h('div',{style:'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px'},
-    pill('blue',tools.length+' tools'),
+    pill('blue',tools.length+' vehicles'),
     pill('green',batchRows()+' rows total'),
     pill('grey',shared.resourceType),
-    shared.investigator?pill('amber','1 shared investigator'):null,
-    shared.funder?pill('amber','1 shared funder'):null));
+    shared.investigator?pill('amber','1 shared designer'):null,
+    shared.funder?pill('amber','1 shared brand'):null));
   body.appendChild(h('div',{class:'note',style:'margin-bottom:16px'},
-    'Every tool reuses the same shared Investigator / Funder rows (linked, not duplicated). Preview below shows the first tool, "'+(tools[0].name||'unnamed')+'".'));
-  body.appendChild(h('div',{class:'t',style:"font-family:'DM Mono',monospace;font-weight:600;color:var(--blue);margin-bottom:6px"},'Rows for tool 1 of '+tools.length));
+    'Every vehicle reuses the same shared Designer / Brand rows (linked, not duplicated). Preview below shows the first vehicle, "'+(tools[0].name||'unnamed')+'".'));
+  body.appendChild(h('div',{class:'t',style:"font-family:'DM Mono',monospace;font-weight:600;color:var(--blue);margin-bottom:6px"},'Rows for vehicle 1 of '+tools.length));
   body.appendChild(NF.rowsPreview(first));
-  NF.modal('Rows this batch will write to Synapse',body,{sub:tools.length+' tools · '+batchRows()+' rows'});
+  NF.modal('Rows this batch will write to the catalog',body,{sub:tools.length+' vehicles · '+batchRows()+' rows'});
 }
 function commit(){
-  NF.toast('Committed '+tools.length+' tool'+(tools.length===1?'':'s')+' · '+batchRows()+' rows (demo — nothing written)','✓');
+  NF.toast('Committed '+tools.length+' vehicle'+(tools.length===1?'':'s')+' · '+batchRows()+' rows (demo — nothing written)','✓');
 }
 
 /* ---------------- worked example ---------------- */
 document.getElementById('loadEx').onclick=()=>{
   shared={
-    resourceType:'Animal Model',
-    investigator:{name:'Robert A. Kesterson',institution:'University of Alabama at Birmingham',orcid:'0000-0003-1331-0780'},
-    funder:"Children's Tumor Foundation",
-    institution:'University of Alabama at Birmingham',
-    detail:'C57BL/6'
+    resourceType:'Sedan',
+    investigator:{name:'Hiroshi Tanaka',institution:'Honda R&D Design',orcid:'0000-0003-1331-0780'},
+    funder:'Honda',
+    institution:'Marysville, Ohio plant',
+    detail:'Honda Global Platform'
   };
   tools=[
-    {name:'NF1flox4/Arg681*;Dhh-Cre',gene:'Nf1',proteinVariation:'p.Arg681*',distinguish:'Not Available'},
-    {name:'NF1flox4/flox4;Dhh-Cre',gene:'Nf1',proteinVariation:'p.Thr586fs',distinguish:'live'},
+    {name:'2024 Honda Accord Touring 2.0T',gene:'Touring',proteinVariation:'K20C4',distinguish:'New'},
+    {name:'2024 Honda Accord Sport 1.5T',gene:'Sport',proteinVariation:'L15CA',distinguish:'New'},
   ];
   draft={name:'',gene:'',proteinVariation:'',distinguish:''};
   phase='batch'; render();
-  NF.toast('Loaded shared context + 2 sample tools · '+batchRows()+' rows queued','🧬');
+  NF.toast('Loaded shared context + 2 sample vehicles · '+batchRows()+' rows queued','🚗');
 };
 
 render();

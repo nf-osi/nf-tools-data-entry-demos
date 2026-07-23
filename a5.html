@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>A5 · Record Inspector — NF Data Entry</title>
+<title>A5 · Record Inspector — Vehicle Data Entry</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
@@ -32,20 +32,20 @@
 </style>
 </head>
 <body>
-<script src="data.js"></script>
+<script src="data.cars.js"></script>
 <script src="shared.js"></script>
 <div class="wrap" style="padding-top:26px;padding-bottom:30px">
   <div class="between" style="margin-bottom:16px">
     <div>
-      <div class="eyebrow">Track A · Single tool · Concept A5</div>
+      <div class="eyebrow">Track A · Single vehicle · Concept A5</div>
       <h1 style="font-size:30px;margin:4px 0 0">Record Inspector</h1>
-      <p class="slate" style="margin:6px 0 0;max-width:680px">Opens on a tool that already exists. Every section is a collapsible card showing the current values read-only; click Edit to correct just that card. Touched cards get an "edited" flag so you can see your diff before saving.</p>
+      <p class="slate" style="margin:6px 0 0;max-width:680px">Opens on a vehicle that already exists. Every section is a collapsible card showing the current values read-only; click Edit to correct just that card. Touched cards get an "edited" flag so you can see your diff before saving.</p>
     </div>
-    <button class="btn" id="loadEx">Load worked example</button>
+    <button class="btn" id="loadEx">Load sample vehicle</button>
   </div>
   <div class="frame">
     <div class="frame-bar"><i class="r"></i><i class="y"></i><i class="g"></i>
-      <span class="frame-title" id="ftitle">Inspecting · record</span>
+      <span class="frame-title" id="ftitle">Inspecting · vehicle</span>
       <span class="right"><span class="dotpulse"></span>Live record</span></div>
     <div style="padding:16px 20px 0"><div class="switcher" id="switcher"></div></div>
     <div class="topbar">
@@ -64,9 +64,9 @@ const {h,field,select,linker,chips,detailControl,schema,vocab}=NF;
 let S=NF.blankState('');
 let curKey='cellLine';
 const EXAMPLES=[
-  {key:'animalModel',label:'Animal Model'},
-  {key:'cellLine',label:'Cell Line'},
-  {key:'antibody',label:'Antibody'},
+  {key:'animalModel',label:'Sedan'},
+  {key:'cellLine',label:'SUV'},
+  {key:'antibody',label:'Sports Car'},
 ];
 const cardState={};      // key -> {expanded, editing}
 const editedKeys=new Set();
@@ -108,25 +108,25 @@ function pctOf(vals){ const f=filled(vals); return f.need?Math.round(100*f.have/
 const SECTIONS=[
  {key:'identity',label:'Identity',
   present:()=>true,
-  summary:()=>[S.resource.resourceType, S.resource.rrid].filter(Boolean).join(' · ')||'Resource',
+  summary:()=>[S.resource.resourceType, S.resource.rrid].filter(Boolean).join(' · ')||'Vehicle',
   pct:()=>pctOf([S.resource.resourceName,S.resource.resourceType,S.resource.rrid,S.resource.description]),
-  read:()=>[kv('Resource name',S.resource.resourceName),kv('Type',S.resource.resourceType),kv('RRID',S.resource.rrid),
-    kv('Synonyms',S.resource.synonyms),kv('Description',S.resource.description),
-    kv('Usage requirements',S.resource.usageRequirements),kv('How to acquire',S.resource.howToAcquire)],
+  read:()=>[kv('Model name',S.resource.resourceName),kv('Category',S.resource.resourceType),kv('VIN',S.resource.rrid),
+    kv('Also known as',S.resource.synonyms),kv('Description',S.resource.description),
+    kv('Purchase requirements',S.resource.usageRequirements),kv('How to buy',S.resource.howToAcquire)],
   edit:(mk)=>{
     const g=h('div',{class:'grid2'});
-    g.appendChild(field('Resource name', txt(S.resource,'resourceName',mk)));
-    g.appendChild(field('Type', h('input',{class:'input',value:S.resource.resourceType,disabled:'disabled'}),'fixed for this record'));
-    g.appendChild(field('RRID', txt(S.resource,'rrid',mk,'RRID:…')));
-    const syn=chips({value:S.resource.synonyms,placeholder:'Add synonym…'}); bindArr(syn,()=>S.resource.synonyms=syn.get(),mk);
-    g.appendChild(field('Synonyms', syn.el));
+    g.appendChild(field('Model name', txt(S.resource,'resourceName',mk)));
+    g.appendChild(field('Category', h('input',{class:'input',value:S.resource.resourceType,disabled:'disabled'}),'fixed for this vehicle'));
+    g.appendChild(field('VIN', txt(S.resource,'rrid',mk,'VIN:…')));
+    const syn=chips({value:S.resource.synonyms,placeholder:'Add alt name…'}); bindArr(syn,()=>S.resource.synonyms=syn.get(),mk);
+    g.appendChild(field('Also known as', syn.el));
     g.appendChild(h('div',{class:'span2'}, field('Description', ta(S.resource,'description',mk))));
     const ur=chips({value:S.resource.usageRequirements,placeholder:'Add requirement…'}); bindArr(ur,()=>S.resource.usageRequirements=ur.get(),mk);
-    g.appendChild(field('Usage requirements', ur.el));
-    g.appendChild(field('How to acquire', ta(S.resource,'howToAcquire',mk)));
+    g.appendChild(field('Purchase requirements', ur.el));
+    g.appendChild(field('How to buy', ta(S.resource,'howToAcquire',mk)));
     return g;
   }},
- {key:'biology',label:'Biology',
+ {key:'biology',label:'Specs',
   present:()=>Object.keys(S.details).length>0,
   summary:()=>biologySummary(),
   pct:()=>{ const sp=schema[S.resource.resourceType]||[]; if(!sp.length)return 0; return pctOf(sp.map(f=>S.details[f.key])); },
@@ -140,86 +140,86 @@ const SECTIONS=[
     });
     return g;
   }},
- {key:'donor',label:'Donor',
+ {key:'donor',label:'Factory',
   present:()=>!!S.donor,
-  summary:()=>{ const d=S.donor; return [(d.species||[]).join(', '), d.sex, d.age?('age '+d.age):null].filter(Boolean).join(' · ')||'Shared donor'; },
+  summary:()=>{ const d=S.donor; return [(d.species||[]).join(', '), d.sex, d.age?('year '+d.age):null].filter(Boolean).join(' · ')||'Shared factory'; },
   pct:()=>pctOf([S.donor.species,S.donor.sex,S.donor.age]),
-  read:()=>[kv('Species',S.donor.species),kv('Sex',S.donor.sex),kv('Age',S.donor.age)],
+  read:()=>[kv('Region',S.donor.species),kv('Market',S.donor.sex),kv('Model year',S.donor.age)],
   edit:(mk)=>{
     const sp=chips({value:S.donor.species||[],options:vocab.species}); bindArr(sp,()=>S.donor.species=sp.get(),mk);
     const g=h('div',{class:'grid3'});
-    g.appendChild(field('Species', sp.el));
-    g.appendChild(field('Sex', selBind(['Male','Female','Unknown'],S.donor,'sex',mk)));
-    g.appendChild(field('Age', txt(S.donor,'age',mk)));
+    g.appendChild(field('Region', sp.el));
+    g.appendChild(field('Market', selBind(['Domestic','Export','Both'],S.donor,'sex',mk)));
+    g.appendChild(field('Model year', txt(S.donor,'age',mk)));
     return g;
   }},
- {key:'mutations',label:'Mutations',
+ {key:'mutations',label:'Trims',
   present:()=>S.mutations.length>0,
-  summary:()=>{ const n=S.mutations.length; const genes=[...new Set(S.mutations.map(m=>m.gene).filter(Boolean))].join(', '); return n+' mutation'+(n===1?'':'s')+(genes?(' · '+genes):''); },
+  summary:()=>{ const n=S.mutations.length; const genes=[...new Set(S.mutations.map(m=>m.gene).filter(Boolean))].join(', '); return n+' trim'+(n===1?'':'s')+(genes?(' · '+genes):''); },
   pct:()=>{ if(!S.mutations.length)return 0; return Math.round(S.mutations.reduce((a,m)=>a+pctOf([m.gene,m.mutationType,m.alleleType,m.proteinVariation]),0)/S.mutations.length); },
   read:()=>S.mutations.map((m,i)=>h('div',{class:i<S.mutations.length-1?'kv':'kv',style:'flex-wrap:wrap'},
-    h('span',{class:'k'},'Mutation '+(i+1)),
+    h('span',{class:'k'},'Trim '+(i+1)),
     h('span',{class:'v'}, [m.gene||'—',(m.mutationType||[]).join(', '),(m.alleleType||[]).join(', '),m.proteinVariation].filter(Boolean).join(' · ')))),
   edit:(mk,key)=>repeater(key,S.mutations,()=>({gene:'',mutationType:[],alleleType:[],proteinVariation:''}),(m)=>{
     const g=h('div',{class:'grid2'});
-    g.appendChild(field('Affected gene', txt(m,'gene',mk)));
-    g.appendChild(field('Protein variation', txt(m,'proteinVariation',mk,'p.…')));
+    g.appendChild(field('Package', txt(m,'gene',mk)));
+    g.appendChild(field('Engine code', txt(m,'proteinVariation',mk,'e.g. K20C…')));
     const mt=chips({value:m.mutationType,options:vocab.mutationType}); bindArr(mt,()=>m.mutationType=mt.get(),mk);
     const at=chips({value:m.alleleType,options:vocab.alleleType}); bindArr(at,()=>m.alleleType=at.get(),mk);
-    g.appendChild(field('Mutation type', mt.el)); g.appendChild(field('Allele type', at.el));
+    g.appendChild(field('Options', mt.el)); g.appendChild(field('Drivetrain', at.el));
     return g;
-  },'mutation',mk)},
- {key:'provenance',label:'Provenance',
+  },'trim',mk)},
+ {key:'provenance',label:'Design & credits',
   present:()=>S.development.length>0,
-  summary:()=>{ const d=S.development[0]||{}; return [d.investigator&&d.investigator.name, d.funder].filter(Boolean).join(' · ')||'Development'; },
+  summary:()=>{ const d=S.development[0]||{}; return [d.investigator&&d.investigator.name, d.funder].filter(Boolean).join(' · ')||'Design & credits'; },
   pct:()=>{ const d=S.development[0]||{}; return pctOf([d.investigator&&d.investigator.name,d.publication&&(d.publication.title||d.publication.doi),d.funder]); },
   read:()=>{ const d=S.development[0]||{}; return [
-    kv('Investigator', d.investigator?[d.investigator.name,d.investigator.institution].filter(Boolean).join(' · '):null),
-    kv('Publication', d.publication?(d.publication.title||d.publication.doi||d.publication.pmid):null),
-    kv('Funder', d.funder)]; },
+    kv('Designer', d.investigator?[d.investigator.name,d.investigator.institution].filter(Boolean).join(' · '):null),
+    kv('Review', d.publication?(d.publication.title||d.publication.doi||d.publication.pmid):null),
+    kv('Brand', d.funder)]; },
   edit:(mk)=>{
     if(!S.development.length) S.development.push({investigator:null,publication:null,funder:''});
     const d=S.development[0]; const w=h('div',{});
-    w.appendChild(field('Investigator', invLinker(d,mk),'link, don\'t duplicate'));
+    w.appendChild(field('Designer', invLinker(d,mk),'link, don\'t duplicate'));
     w.appendChild(h('div',{class:'grid2'},
-      field('Funder', selBind(NF.data.funders.map(f=>f.name),d,'funder',mk)),
-      field('Publication', pubLinker(d,mk))));
+      field('Brand', selBind(NF.data.funders.map(f=>f.name),d,'funder',mk)),
+      field('Review', pubLinker(d,mk))));
     return w;
   }},
- {key:'vendors',label:'Vendors',
+ {key:'vendors',label:'Dealer listings',
   present:()=>S.vendorItems.length>0,
-  summary:()=>{ const n=S.vendorItems.length; const names=S.vendorItems.map(v=>v.vendor).filter(Boolean).join(', '); return n+' vendor'+(n===1?'':'s')+(names?(' · '+names):''); },
+  summary:()=>{ const n=S.vendorItems.length; const names=S.vendorItems.map(v=>v.vendor).filter(Boolean).join(', '); return n+' listing'+(n===1?'':'s')+(names?(' · '+names):''); },
   pct:()=>{ if(!S.vendorItems.length)return 0; return Math.round(S.vendorItems.reduce((a,v)=>a+pctOf([v.vendor,v.catalogNumber,v.url]),0)/S.vendorItems.length); },
-  read:()=>S.vendorItems.map((v,i)=>kv('Vendor '+(i+1), [v.vendor,v.catalogNumber].filter(Boolean).join(' · '))),
+  read:()=>S.vendorItems.map((v,i)=>kv('Listing '+(i+1), [v.vendor,v.catalogNumber].filter(Boolean).join(' · '))),
   edit:(mk,key)=>repeater(key,S.vendorItems,()=>({vendor:'',catalogNumber:'',url:''}),(v)=>{
     const g=h('div',{class:'grid3'});
-    g.appendChild(field('Vendor', selBind(NF.data.vendors.map(x=>x.name),v,'vendor',mk)));
-    g.appendChild(field('Catalog #', txt(v,'catalogNumber',mk)));
-    g.appendChild(field('URL', txt(v,'url',mk)));
+    g.appendChild(field('Dealership', selBind(NF.data.vendors.map(x=>x.name),v,'vendor',mk)));
+    g.appendChild(field('Stock #', txt(v,'catalogNumber',mk)));
+    g.appendChild(field('Listing URL', txt(v,'url',mk)));
     return g;
-  },'vendor',mk)},
- {key:'observations',label:'Observations',
+  },'listing',mk)},
+ {key:'observations',label:'Owner reviews',
   present:()=>S.observations.length>0,
-  summary:()=>{ const n=S.observations.length; return n+' observation'+(n===1?'':'s'); },
+  summary:()=>{ const n=S.observations.length; return n+' review'+(n===1?'':'s'); },
   pct:()=>{ if(!S.observations.length)return 0; return Math.round(S.observations.reduce((a,o)=>a+pctOf([o.text,o.type]),0)/S.observations.length); },
   read:()=>S.observations.map(o=>h('div',{class:'obs-read'}, (o.text||'—'),
     h('div',{class:'om'}, [(o.type||[]).join(', '), o.phase, o.submitter].filter(Boolean).join(' · ')))),
   edit:(mk,key)=>repeater(key,S.observations,()=>({text:'',type:[],phase:'',reliability:'',submitter:''}),(o)=>{
     const w=h('div',{});
-    w.appendChild(field('Observation', ta(o,'text',mk)));
+    w.appendChild(field('Owner review', ta(o,'text',mk)));
     const ty=chips({value:o.type,options:vocab.observationType}); bindArr(ty,()=>o.type=ty.get(),mk);
     const g=h('div',{class:'grid3'});
-    g.appendChild(field('Type', ty.el));
-    g.appendChild(field('Phase', selBind(vocab.observationPhase,o,'phase',mk)));
+    g.appendChild(field('Aspect', ty.el));
+    g.appendChild(field('Ownership phase', selBind(vocab.observationPhase,o,'phase',mk)));
     g.appendChild(field('Reliability', selBind(['High','Medium','Low'],o,'reliability',mk)));
     w.appendChild(g); return w;
-  },'observation',mk)},
- {key:'applications',label:'Applications',
+  },'review',mk)},
+ {key:'applications',label:'Use cases',
   present:()=>S.applications.length>0,
-  summary:()=>S.applications.join(', ')||'Applications',
+  summary:()=>S.applications.join(', ')||'Use cases',
   pct:()=>S.applications.length?100:0,
-  read:()=>[kv('Applications',S.applications)],
-  edit:(mk)=>{ const c=chips({value:S.applications,options:vocab.applications,placeholder:'Add application…'}); bindArr(c,()=>S.applications=c.get(),mk); return c.el; }},
+  read:()=>[kv('Use cases',S.applications)],
+  edit:(mk)=>{ const c=chips({value:S.applications,options:vocab.applications,placeholder:'Add use case…'}); bindArr(c,()=>S.applications=c.get(),mk); return c.el; }},
 ];
 
 /* ---------- bound-control helpers ---------- */
@@ -228,15 +228,13 @@ function ta(obj,key,mk){ return h('textarea',{class:'input',rows:2,value:obj[key
 function selBind(options,obj,key,mk){ return select(options,obj[key],v=>{obj[key]=v;mk();}); }
 function bindArr(c,setter,mk){ ['click','keyup'].forEach(ev=>c.el.addEventListener(ev,()=>{setter();mk();})); setter(); }
 function biologySummary(){
-  const d=S.details, t=S.resource.resourceType;
-  if(t==='Cell Line') return d.cellLineCategory||'Cell line';
-  if(t==='Animal Model') return [d.backgroundStrain,d.animalState].filter(Boolean).join(' · ')||'Animal model';
-  if(t==='Antibody') return [d.clonality,d.hostOrganism&&('host '+d.hostOrganism)].filter(Boolean).join(' · ')||'Antibody';
-  return Object.keys(d).length+' attributes';
+  const d=S.details;
+  const vals=Object.values(d).map(v=>Array.isArray(v)?v.join(', '):v).filter(Boolean);
+  return vals.slice(0,2).join(' · ') || (Object.keys(d).length+' specs');
 }
 function invLinker(d,mk){
   const box=h('div',{});
-  const l=linker({pool:NF.data.investigators,placeholder:'Search investigator…',describe:p=>p.institution||'',
+  const l=linker({pool:NF.data.investigators,placeholder:'Search designer…',describe:p=>p.institution||'',
     onPick:it=>{d.investigator=it._new?{name:it.name,_new:true}:{name:it.name,institution:it.institution,orcid:it.orcid};paint();mk();NF.toast(it._new?('Will create "'+it.name+'"'):('Linked '+it.name),'🔗');}});
   function paint(){ box.innerHTML=''; if(d.investigator) box.appendChild(h('div',{class:'linked'},'🔗 ',h('strong',{},d.investigator.name),d.investigator.institution?(' · '+d.investigator.institution):'',
     h('span',{class:'ok'},d.investigator._new?'new ✎':'matched ✓'),h('span',{class:'btn sm ghost',style:'margin-left:6px',onclick:()=>{d.investigator=null;paint();mk();}},'change'))); else box.appendChild(l.el); }
@@ -244,8 +242,8 @@ function invLinker(d,mk){
 }
 function pubLinker(d,mk){
   const box=h('div',{});
-  const l=linker({pool:NF.data.publications,placeholder:'Search title / DOI / PMID…',describe:p=>p.pmid||'',
-    onPick:it=>{d.publication=it._new?{title:it.name}:{title:it.title,doi:it.doi,pmid:it.pmid};paint();mk();NF.toast(it._new?'New publication queued':'Linked publication','🔗');}});
+  const l=linker({pool:NF.data.publications,placeholder:'Search review / outlet…',describe:p=>p.pmid||'',
+    onPick:it=>{d.publication=it._new?{title:it.name}:{title:it.title,doi:it.doi,pmid:it.pmid};paint();mk();NF.toast(it._new?'New review queued':'Linked review','🔗');}});
   function paint(){ box.innerHTML=''; if(d.publication) box.appendChild(h('div',{class:'linked blue'},'📄 ',h('strong',{style:'font-weight:500'},((d.publication.title||d.publication.doi||'publication')).slice(0,52)+'…'),
     h('span',{class:'btn sm ghost',style:'margin-left:auto',onclick:()=>{d.publication=null;paint();mk();}},'change'))); else box.appendChild(l.el); }
   paint(); return box;
@@ -302,20 +300,21 @@ function rerenderCard(key){
   cardEls[key]=fresh;
 }
 function render(){
-  document.getElementById('ftitle').textContent='Inspecting · '+(S.resource.resourceName||'record');
+  document.getElementById('ftitle').textContent='Inspecting · '+(S.resource.resourceName||'vehicle');
   // switcher
   switcher.innerHTML='';
   EXAMPLES.forEach(ex=>{
-    switcher.appendChild(h('div',{class:'seg'+(ex.key===curKey?' on':''),onclick:()=>{ loadExample(ex.key); render(); NF.toast('Loaded '+S.resource.resourceName,'🧬'); }},
+    switcher.appendChild(h('div',{class:'seg'+(ex.key===curKey?' on':''),onclick:()=>{ loadExample(ex.key); render(); NF.toast('Loaded '+S.resource.resourceName,'🚗'); }},
       ex.label, h('span',{class:'sub'}, NF.detailTable(ex.label))));
   });
+  // (car switcher: Sedan / SUV / Sports Car)
   // stack
   stack.innerHTML='';
   SECTIONS.filter(s=>s.present()).forEach(sec=>{ const c=renderCard(sec); cardEls[sec.key]=c; stack.appendChild(c); });
   updateTop();
 }
 
-document.getElementById('loadEx').onclick=()=>{ loadExample('animalModel'); render(); NF.toast('Loaded '+S.resource.resourceName+' — '+NF.rowCount(S)+' rows','🧬'); };
+document.getElementById('loadEx').onclick=()=>{ loadExample('animalModel'); render(); NF.toast('Loaded '+S.resource.resourceName+' — '+NF.rowCount(S)+' rows','🚗'); };
 document.getElementById('saveBtn').onclick=()=>NF.toast('Updated '+NF.rowCount(S)+' rows (demo — nothing written)','✓');
 
 loadExample('cellLine');
