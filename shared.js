@@ -59,21 +59,26 @@ NF.REPO = 'nf-osi/nf-tools-data-entry-demos';
 /* Collect the tester's local star ratings and open a pre-filled GitHub issue. No backend/secret. */
 NF.submitRankings = function(){
   const codes=Object.keys(CONCEPTS);
-  const rated=codes.map(c=>({code:c,name:CONCEPTS[c][0],stars:+(localStorage.getItem('nf_fb_'+c)||0)})).filter(r=>r.stars>0);
+  const rated=codes.map(c=>({code:c,name:CONCEPTS[c][0],stars:+(localStorage.getItem('nf_fb_'+c)||0),comment:(localStorage.getItem('nf_fbc_'+c)||'').trim()})).filter(r=>r.stars>0);
   if(!rated.length){ NF.toast('Rate at least one method first — the ★ at the bottom of any demo','★'); return; }
   const nameIn=h('input',{class:'input',placeholder:'Your name or initials (optional)'});
   const list=h('div',{});
-  rated.forEach(r=>list.appendChild(h('div',{class:'between',style:'padding:5px 0;border-bottom:1px solid var(--line2)'},
-    h('span',{}, h('strong',{},r.code),' · ',r.name), h('span',{style:'color:var(--accent);letter-spacing:2px'}, '★'.repeat(r.stars)+'☆'.repeat(5-r.stars)))));
+  rated.forEach(r=>list.appendChild(h('div',{style:'padding:5px 0;border-bottom:1px solid var(--line2)'},
+    h('div',{class:'between'}, h('span',{}, h('strong',{},r.code),' · ',r.name),
+      h('span',{style:'color:var(--accent);letter-spacing:2px'}, '★'.repeat(r.stars)+'☆'.repeat(5-r.stars))),
+    r.comment?h('div',{class:'note',style:'margin:3px 0 0'}, '“'+r.comment+'”'):null)));
   const body=h('div',{},
     h('p',{class:'note',style:'margin:0 0 12px'}, 'This opens a pre-filled GitHub issue with your '+rated.length+' rating'+(rated.length>1?'s':'')+' — review it there and click “Submit new issue”. You\'ll need to be signed in to GitHub. Nothing is sent from this page directly.'),
     NF.field('Name', nameIn),
     h('div',{style:'margin:8px 0 16px'}, list),
     h('button',{class:'btn green block',onclick:()=>{
       const who=(nameIn.value||'anonymous').trim().replace(/[\r\n]/g,' ');
-      const rows=rated.map(r=>'| '+r.code+' | '+r.name+' | '+r.stars+' |').join('\n');
+      const cell=s=>s.replace(/\|/g,'\\|').replace(/[\r\n]+/g,' ').trim();   // safe for a Markdown table cell
+      const line=s=>s.replace(/-->/g,'—>').replace(/[\r\n]+/g,' ').trim();   // safe inside an HTML comment
+      const rows=rated.map(r=>'| '+r.code+' | '+r.name+' | '+r.stars+' | '+(r.comment?cell(r.comment):'—')+' |').join('\n');
       const data=rated.map(r=>r.code+'='+r.stars).join(',');
-      const md='### NF data-entry method ranking\n\n**Rater:** '+who+'\n\n| Concept | Method | Stars |\n|---|---|---|\n'+rows+'\n\n<!-- nf-ranking-data\n'+data+'\n-->\n';
+      const cmts=rated.filter(r=>r.comment).map(r=>r.code+': '+line(r.comment)).join('\n');
+      const md='### NF data-entry method ranking\n\n**Rater:** '+who+'\n\n| Concept | Method | Stars | Comment |\n|---|---|---|---|\n'+rows+'\n\n<!-- nf-ranking-data\n'+data+(cmts?'\n# comments\n'+cmts:'')+'\n-->\n';
       const url='https://github.com/'+NF.REPO+'/issues/new?labels=ranking&title='+encodeURIComponent('Ranking from '+who)+'&body='+encodeURIComponent(md);
       window.open(url,'_blank','noopener'); NF.toast('Opening GitHub — click “Submit new issue” to record it','↗');
     }},'Open pre-filled GitHub issue ↗'));
@@ -92,7 +97,7 @@ NF.top = function(code){
   document.body.insertBefore(bar, document.body.firstChild);
 };
 NF.feedback = function(code){
-  const key='nf_fb_'+code;
+  const key='nf_fb_'+code, ckey='nf_fbc_'+code;
   const saved=+(localStorage.getItem(key)||0);
   const stars=h('div',{class:'stars'});
   let cur=saved;
@@ -100,13 +105,17 @@ NF.feedback = function(code){
   for(let i=1;i<=5;i++){ const s=h('span',{class:'star',onclick:()=>{cur=i;localStorage.setItem(key,i);paint(i);NF.toast('Saved your rating for '+code+' — thanks!','★');}}); s.textContent='★';
     s.addEventListener('mouseenter',()=>paint(i)); stars.appendChild(s); }
   stars.addEventListener('mouseleave',()=>paint(cur)); paint(saved);
+  const comment=h('textarea',{class:'fb-comment',rows:'2',placeholder:'Optional: what worked or didn\'t? (saved locally, sent when you submit rankings)',
+    oninput:e=>localStorage.setItem(ckey,e.target.value)});
+  comment.value=localStorage.getItem(ckey)||'';   // textarea content is .value, not an attribute
   const fb=h('div',{class:'fb'}, h('div',{class:'wrap'},
     h('div',{}, h('h4',{},'How did this input method feel?'),
       h('p',{},'Rate '+code+' — '+(CONCEPTS[code]?CONCEPTS[code][0]:'')+'. Picks save locally; use “Submit rankings” to file them to GitHub once you\'ve tried a few.')),
     h('span',{class:'spacer'}),
     stars,
     h('button',{class:'btn primary',style:'margin-left:12px',onclick:NF.submitRankings},'Submit rankings ↗'),
-    h('a',{class:'btn',href:'index.html',style:'margin-left:8px'},'Try another →')
+    h('a',{class:'btn',href:'index.html',style:'margin-left:8px'},'Try another →'),
+    comment
   ));
   document.body.appendChild(fb);
 };

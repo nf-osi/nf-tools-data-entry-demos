@@ -181,6 +181,10 @@ table.tbl{border-collapse:collapse;width:100%;font-size:13px}
 .star{font-size:24px;color:#4A5C6E;cursor:pointer;transition:.1s}
 .star:hover,.star.on{color:var(--accent)}
 .fb .spacer{flex:1}
+.fb-comment{flex-basis:100%;width:100%;margin-top:6px;border:1px solid var(--dark-line);border-radius:9px;
+  background:rgba(255,255,255,.06);color:#fff;padding:9px 12px;font-size:13.5px;font-family:inherit;line-height:1.5;resize:vertical;min-height:52px}
+.fb-comment::placeholder{color:#7F94A6}
+.fb-comment:focus{outline:none;border-color:var(--sky);box-shadow:0 0 0 3px rgba(31,155,234,.25);background:rgba(255,255,255,.10)}
 
 /* misc */
 .hr{height:1px;background:var(--line);border:none;margin:18px 0}
